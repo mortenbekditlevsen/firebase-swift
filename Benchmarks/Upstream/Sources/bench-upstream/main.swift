@@ -20,6 +20,7 @@ import BenchmarkScenarios
 import FirebaseCore
 import FirebaseDatabase
 import Foundation
+import Synchronization
 
 struct UpstreamDriver: BenchmarkDriver {
   let target = "upstream"
@@ -150,6 +151,27 @@ final class UpstreamClient: BenchmarkClient, @unchecked Sendable {
     }
     let snapshot = try await ref.getData()
     return (snapshot.value as? NSNumber)?.intValue ?? 0
+  }
+
+  func incrementCountingAttempts(at path: String) async throws -> (attempts: Int, gaveUp: Bool) {
+    let attempts = Mutex(0)
+    let ref = ref(path)
+    return try await withCheckedThrowingContinuation { continuation in
+      ref.runTransactionBlock({ data in
+        attempts.withLock { $0 += 1 }
+        data.value = ((data.value as? NSNumber)?.intValue ?? 0) + 1
+        return .success(withValue: data)
+      }, andCompletionBlock: { error, _, _ in
+        let count = attempts.withLock { $0 }
+        if let error = error as NSError?, error.localizedDescription == "maxretry" {
+          continuation.resume(returning: (count, true))
+        } else if let error {
+          continuation.resume(throwing: error)
+        } else {
+          continuation.resume(returning: (count, false))
+        }
+      })
+    }
   }
 
   func keepSynced(at path: String) async {
