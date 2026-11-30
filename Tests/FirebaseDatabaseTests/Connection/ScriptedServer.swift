@@ -20,10 +20,14 @@ struct ScriptedServerTimeout: Error, CustomStringConvertible {
     let description: String
 }
 
-/// Polls `condition` until it holds, for up to five seconds.
+/// Polls `condition` until it holds, for up to 30 seconds. It usually holds
+/// within milliseconds; the margin is for tests elsewhere that hold the
+/// concurrency pool on a slow CI runner (twice, for about 10 seconds, so a
+/// 5-second limit failed every waiting test at once). The suites' time limit
+/// is a minute.
 func eventually(_ what: String, isolation: isolated (any Actor)? = #isolation,
                 _ condition: () async throws -> Bool) async throws {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(30)
     while try await !condition() {
         guard ContinuousClock.now < deadline else { throw ScriptedServerTimeout(description: "timed out: \(what)") }
         try await Task.sleep(for: .milliseconds(1))
