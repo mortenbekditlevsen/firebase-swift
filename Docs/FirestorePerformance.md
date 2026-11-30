@@ -216,8 +216,9 @@ documents, medians of 10:
 |---|---:|---:|---:|
 | `Firestore.Encoder.encode` | 58.1 ms | **44.0 ms** | 71.1 ms |
 | … F2-typed | 51.0 ms | **32.6 ms** | 31.3 ms |
-| `setData(from:)` | 51.5 ms | **53.0 ms** | 118 ms |
-| … F2-typed | 31.1 ms | **30.6 ms** | 56.8 ms |
+
+`setData(from:)` is unchanged (53.0 and 30.6 ms here, upstream 118 and 56.8):
+the write encoder already remembered each type's checks.
 
 ## Open
 
