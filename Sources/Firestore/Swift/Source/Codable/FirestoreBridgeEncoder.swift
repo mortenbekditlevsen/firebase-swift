@@ -203,20 +203,27 @@ final class FirestoreEncodingContext: @unchecked Sendable {
     .value(CppBridgeFieldValue.FromBool(value))
   }
 
-  /// As the bridge converts the integer's `NSNumber`.
+  /// As the bridge converts the `NSNumber` FirebaseDataEncoder makes of the
+  /// integer: by its Objective-C type, which depends on the integer's type
+  /// and, on swift-corelibs-foundation, its value (an `Int8` of 2 is an
+  /// integer there, of -2 a Boolean, as on Darwin).
   func integer<T: FixedWidthInteger>(_ value: T) -> FirestoreEncodedValue {
-    switch NSNumberKind.of(T.self) {
-    case .boolean:
-      return .value(CppBridgeFieldValue.FromBool(value != 0))
-    case .double:
-      return .value(CppBridgeFieldValue.FromDouble(Double(value)))
-    case .unsigned:
-      guard let int64 = Int64(exactly: value) else {
-        invalidArgument("NSNumber (\(value)) is too large")
-      }
-      return .value(CppBridgeFieldValue.FromInt64(int64))
-    case .signed:
-      return .value(CppBridgeFieldValue.FromInt64(Int64(truncatingIfNeeded: value)))
+    .value(toBridgeFieldValue(Self.number(value)))
+  }
+
+  private static func number<T: FixedWidthInteger>(_ value: T) -> NSNumber {
+    switch value {
+    case let value as Int: return NSNumber(value: value)
+    case let value as Int8: return NSNumber(value: value)
+    case let value as Int16: return NSNumber(value: value)
+    case let value as Int32: return NSNumber(value: value)
+    case let value as Int64: return NSNumber(value: value)
+    case let value as UInt: return NSNumber(value: value)
+    case let value as UInt8: return NSNumber(value: value)
+    case let value as UInt16: return NSNumber(value: value)
+    case let value as UInt32: return NSNumber(value: value)
+    case let value as UInt64: return NSNumber(value: value)
+    default: return NSNumber(value: Int64(truncatingIfNeeded: value))
     }
   }
 

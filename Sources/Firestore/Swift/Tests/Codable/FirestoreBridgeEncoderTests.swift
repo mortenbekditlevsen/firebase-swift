@@ -438,11 +438,22 @@ private enum Edge {
     var nested = [[1], [2, 3]]
   }
 
+  /// Each integer type's extremes and small values: their NSNumbers' types,
+  /// which the bridge converts by, depend on both (on Linux, 0, 1 and 2 are
+  /// integers of any type, and other Int8s Booleans).
   struct Integers: Encodable {
-    var values: [Int8] = [0, 1, 2, -1]
-    var bytes: [UInt8] = [0, 1, 255]
-    var single = UInt64(Int64.max)
-    var mins = [Int64.min]
+    var int8: [Int8] = [0, 1, 2, -1, -2, 127, -128]
+    var uint8: [UInt8] = [0, 1, 2, 255]
+    var int16: [Int16] = [0, 1, 2, -2, .max, .min]
+    var uint16: [UInt16] = [0, 1, 2, .max]
+    var int32: [Int32] = [0, 1, 2, -2, .max, .min]
+    var uint32: [UInt32] = [0, 1, 2, .max]
+    var int64: [Int64] = [0, 1, 2, -2, .max, .min]
+    var uint64: [UInt64] = [0, 1, 2, UInt64(Int64.max)]
+    var int: [Int] = [0, 1, 2, -2, .max, .min]
+    var uint: [UInt] = [0, 1, 2, UInt(Int.max)]
+    var single = Int8(-2)
+    var singleSmall = Int8(2)
   }
 
   struct UsesUserInfo: Encodable {

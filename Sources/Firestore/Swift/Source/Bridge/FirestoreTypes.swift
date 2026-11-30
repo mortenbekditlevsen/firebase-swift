@@ -99,9 +99,9 @@ private func unwrappingOptional(_ value: Any) -> Any? {
 }
 
 /// How the bridge converts an `NSNumber`: by its Objective-C type, as upstream
-/// does. For integers, that depends on the platform (on Darwin, an `Int8`'s is
-/// a `char`, so a Boolean); `FirestoreBridgeEncoder` converts them as the
-/// bridge converts their `NSNumber`s.
+/// does. For integers, that depends on the platform and the value (on Darwin,
+/// an `Int8`'s is a `char`, so a Boolean); `FirestoreBridgeEncoder` converts
+/// them by the `NSNumber`s FirebaseDataEncoder would make.
 enum NSNumberKind {
   case boolean, double, unsigned, signed
 
@@ -112,23 +112,6 @@ enum NSNumberKind {
     case UInt8(ascii: "L"), UInt8(ascii: "Q"): self = .unsigned
     default: self = .signed
     }
-  }
-
-  private static let kinds: [ObjectIdentifier: NSNumberKind] = [
-    ObjectIdentifier(Int.self): NSNumberKind(NSNumber(value: Int(0))),
-    ObjectIdentifier(Int8.self): NSNumberKind(NSNumber(value: Int8(0))),
-    ObjectIdentifier(Int16.self): NSNumberKind(NSNumber(value: Int16(0))),
-    ObjectIdentifier(Int32.self): NSNumberKind(NSNumber(value: Int32(0))),
-    ObjectIdentifier(Int64.self): NSNumberKind(NSNumber(value: Int64(0))),
-    ObjectIdentifier(UInt.self): NSNumberKind(NSNumber(value: UInt(0))),
-    ObjectIdentifier(UInt8.self): NSNumberKind(NSNumber(value: UInt8(0))),
-    ObjectIdentifier(UInt16.self): NSNumberKind(NSNumber(value: UInt16(0))),
-    ObjectIdentifier(UInt32.self): NSNumberKind(NSNumber(value: UInt32(0))),
-    ObjectIdentifier(UInt64.self): NSNumberKind(NSNumber(value: UInt64(0))),
-  ]
-
-  static func of<T: FixedWidthInteger>(_ type: T.Type) -> NSNumberKind {
-    kinds[ObjectIdentifier(type)] ?? .signed
   }
 }
 
