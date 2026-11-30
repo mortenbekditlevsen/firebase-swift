@@ -350,6 +350,11 @@ fileprivate class __JSONEncoder : Encoder {
 
   /// firebase-swift: set once a passthrough value has been boxed.
   fileprivate var didBoxPassthroughValue = false
+  // firebase-swift: the nested containers made in each keyed container, by
+  // key. swift-corelibs-foundation gives an NSMutableDictionary's
+  // NSMutableDictionary and NSMutableArray values back as Swift copies, so a
+  // nested container asked for again isn't found in its parent there.
+  fileprivate var nestedContainers: [ObjectIdentifier: [String: NSObject]] = [:]
 
   /// Options set on the top-level encoder.
   fileprivate let options: FirebaseDataEncoder._Options
@@ -573,15 +578,20 @@ fileprivate struct _JSONKeyedEncodingContainer<K : CodingKey> : KeyedEncodingCon
     let containerKey = _converted(key).stringValue
     let dictionary: NSMutableDictionary
     if let existingContainer = self.container[containerKey] {
+      // firebase-swift: on swift-corelibs-foundation, a copy; the container is
+      // the one made before.
+      let existing = existingContainer as? NSMutableDictionary
+        ?? (existingContainer is [AnyHashable: Any] ? nestedContainer(at: containerKey) as? NSMutableDictionary : nil)
       precondition(
-        existingContainer is NSMutableDictionary,
+        existing != nil,
         "Attempt to re-encode into nested KeyedEncodingContainer<\(Key.self)> for key \"\(containerKey)\" is invalid: non-keyed container already encoded for this key"
       )
-      dictionary = existingContainer as! NSMutableDictionary
+      dictionary = existing!
     } else {
       dictionary = NSMutableDictionary()
       self.container[containerKey] = dictionary
     }
+    remember(dictionary, at: containerKey)
 
     self.codingPath.append(key)
     defer { self.codingPath.removeLast() }
@@ -594,15 +604,19 @@ fileprivate struct _JSONKeyedEncodingContainer<K : CodingKey> : KeyedEncodingCon
     let containerKey = _converted(key).stringValue
     let array: NSMutableArray
     if let existingContainer = self.container[containerKey] {
+      // firebase-swift: as for nested keyed containers.
+      let existing = existingContainer as? NSMutableArray
+        ?? (existingContainer is [Any] ? nestedContainer(at: containerKey) as? NSMutableArray : nil)
       precondition(
-        existingContainer is NSMutableArray,
+        existing != nil,
         "Attempt to re-encode into nested UnkeyedEncodingContainer for key \"\(containerKey)\" is invalid: keyed container/single value already encoded for this key"
       )
-      array = existingContainer as! NSMutableArray
+      array = existing!
     } else {
       array = NSMutableArray()
       self.container[containerKey] = array
     }
+    remember(array, at: containerKey)
 
     self.codingPath.append(key)
     defer { self.codingPath.removeLast() }
@@ -611,6 +625,15 @@ fileprivate struct _JSONKeyedEncodingContainer<K : CodingKey> : KeyedEncodingCon
 
   public mutating func superEncoder() -> Encoder {
     return __JSONReferencingEncoder(referencing: self.encoder, key: _JSONKey.super, convertedKey: _converted(_JSONKey.super), wrapping: self.container)
+  }
+
+  // firebase-swift: see __JSONEncoder.nestedContainers.
+  private func nestedContainer(at key: String) -> NSObject? {
+    encoder.nestedContainers[ObjectIdentifier(container)]?[key]
+  }
+
+  private func remember(_ nested: NSObject, at key: String) {
+    encoder.nestedContainers[ObjectIdentifier(container), default: [:]][key] = nested
   }
 
   public mutating func superEncoder(forKey key: Key) -> Encoder {

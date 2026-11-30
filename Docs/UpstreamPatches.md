@@ -125,6 +125,13 @@ them; `Swift/Tests/API/BasicCompileTests.swift` has them too.
 - **Booleans aren't decoded as numbers.** Upstream compares against
   `kCFBooleanTrue`/`kCFBooleanFalse`; that's kept on Darwin, and elsewhere a
   Swift `Bool` is recognized by its dynamic type.
+- **Nested containers asked for again are found on Linux too.** A keyed
+  container's `nestedContainer(forKey:)` and `nestedUnkeyedContainer(forKey:)`
+  reuse the container already at the key. swift-corelibs-foundation gives an
+  `NSMutableDictionary`'s Foundation container values back as Swift copies, so
+  the encoder there trapped ("non-keyed container already encoded"); it now
+  remembers the nested containers it made. Upstream only runs on Apple
+  platforms.
 
 ## AppCheckCore (`Sources/FirebaseAppCheck/AppCheckCore`)
 
