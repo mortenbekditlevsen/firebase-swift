@@ -41,6 +41,11 @@ public protocol BenchmarkClient: Sendable {
   /// `path`, and returns the final value.
   func concurrentIncrements(at path: String, count: Int) async throws -> Int
 
+  /// Adds one to the number at `path` in a transaction, and returns how many
+  /// times its block ran, and whether it gave up after too many retries
+  /// ("maxretry") rather than committing.
+  func incrementCountingAttempts(at path: String) async throws -> (attempts: Int, gaveUp: Bool)
+
   /// Keeps `path` synced (persistence scenarios).
   func keepSynced(at path: String) async
 

@@ -47,6 +47,25 @@ struct DatabaseIntegrationTests {
     return try await operation()
   }
 
+  /// Runs a transaction again when it gave up after 25 attempts ("maxretry"),
+  /// up to three more times. Contending clients make it lose each time
+  /// another commits first: locally, a transaction here takes 3 attempts on
+  /// average and at most 9, as upstream's do (the S6b benchmark), but a loaded
+  /// CI runner once took 25. A transaction that gave up wrote nothing, so the
+  /// test's total still counts every commit.
+  private static func retryingTooManyRetries<T>(
+    _ operation: () async throws -> T
+  ) async throws -> T {
+    for _ in 0 ..< 3 {
+      do {
+        return try await operation()
+      } catch let error as NSError where error.localizedDescription == "maxretry" {
+        continue
+      }
+    }
+    return try await operation()
+  }
+
   @Test func writesAndReadsAValue() async throws {
     let ref = try scratchRef(EmulatorApp().database())
 
@@ -310,10 +329,12 @@ struct DatabaseIntegrationTests {
       for counter in refs {
         group.addTask {
           for _ in 0 ..< 5 {
-            let (committed, _) = try await Self.retryingEmulatorBatchFailures {
-              try await counter.runTransaction { currentData in
-                currentData.value = ((currentData.value as? NSNumber)?.intValue ?? 0) + 1
-                return .success(withValue: currentData)
+            let (committed, _) = try await Self.retryingTooManyRetries {
+              try await Self.retryingEmulatorBatchFailures {
+                try await counter.runTransaction { currentData in
+                  currentData.value = ((currentData.value as? NSNumber)?.intValue ?? 0) + 1
+                  return .success(withValue: currentData)
+                }
               }
             }
             #expect(committed)

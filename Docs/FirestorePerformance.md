@@ -194,10 +194,6 @@ documents, medians of 20 (`F2-encode-fields` is the new encoder alone):
 
 ## Open
 
-- **Decoding a non-finite number as `Decimal` stops the process**, on both
-  paths (and probably upstream, whose `FirebaseDataDecoder` has the same
-  code): it makes a `Decimal` of the `Double`, and Foundation traps on
-  infinity and NaN. It should throw `dataCorrupted`.
 - **`Firestore.Encoder.encode(_:)`** still makes `[String: Any]` the old way
   (typed documents take 1.6× upstream's time); only the writes use the new
   encoder. Its boxing of Firestore's types could be made cheaper.

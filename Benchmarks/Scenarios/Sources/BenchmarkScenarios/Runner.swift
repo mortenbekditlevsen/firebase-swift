@@ -34,6 +34,24 @@ public enum Scenario: String, CaseIterable, Sendable {
   case persistenceCold = "S5-cold"
   /// 50 concurrent transactions on one counter.
   case transactions = "S6-transactions"
+  /// Transactions on one counter from 3 clients, 5 each in turn, at once: the
+  /// server rejects stale attempts, which then run again. Records how many
+  /// times the blocks ran.
+  case contendedTransactions = "S6b-contended-transactions"
+}
+
+/// Runs `operation` again (up to twice) when the Database emulator fails it
+/// with "An internal error occurred": under load it can fail a whole batch of
+/// writes (as in DatabaseIntegrationTests), with either SDK.
+func retryingEmulatorBatchFailures<T>(_ operation: () async throws -> T) async throws -> T {
+  for _ in 0 ..< 2 {
+    do {
+      return try await operation()
+    } catch let error as NSError where error.localizedDescription == "An internal error occurred" {
+      continue
+    }
+  }
+  return try await operation()
 }
 
 public struct BenchmarkRunner {
@@ -232,6 +250,49 @@ public struct BenchmarkRunner {
         return ["transactions": 50]
       }
       await sdk.close()
+
+    case .contendedTransactions:
+      let clients = 3, transactionsEach = 5
+      var sdks: [any BenchmarkClient] = []
+      for _ in 0 ..< clients {
+        sdks.append(try await client("bench-\(UUID().uuidString)"))
+      }
+      // Each round waits on the emulator, which keeps getting faster for the
+      // first target's whole run: compare later turns (Benchmarks/README.md).
+      try await measure { iteration in
+        let path = "\(base)/contended-\(iteration)"
+        try await emulator.put(path, json: Data("0".utf8))
+        let results = try await withThrowingTaskGroup(of: [(attempts: Int, gaveUp: Bool)].self) { group in
+          for sdk in sdks {
+            group.addTask {
+              var results: [(attempts: Int, gaveUp: Bool)] = []
+              for _ in 0 ..< transactionsEach {
+                results.append(try await retryingEmulatorBatchFailures {
+                  try await sdk.incrementCountingAttempts(at: path)
+                })
+              }
+              return results
+            }
+          }
+          return try await group.reduce(into: []) { $0 += $1 }
+        }
+        let committed = results.filter { !$0.gaveUp }.count
+        let final = try await sdks[0].concurrentIncrements(at: path, count: 0)
+        guard final == committed else {
+          throw BenchmarkError("counter ended at \(final), but \(committed) transactions committed")
+        }
+        let attempts = results.map(\.attempts).sorted()
+        return [
+          "transactions": Double(results.count),
+          "gaveUp": Double(results.count - committed),
+          "attemptsMean": Double(attempts.reduce(0, +)) / Double(attempts.count),
+          "attemptsMax": Double(attempts.last ?? 0),
+          "attemptsTotal": Double(attempts.reduce(0, +)),
+        ]
+      }
+      for sdk in sdks {
+        await sdk.close()
+      }
     }
   }
 }
