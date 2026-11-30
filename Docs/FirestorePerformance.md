@@ -192,10 +192,34 @@ documents, medians of 20 (`F2-encode-fields` is the new encoder alone):
 | F2-typed: encoding to the bridge's map | 49.7 + 5.5 ms | **19.3 ms** | – |
 | F2-typed `setData(from:)` | 68.7 ms | **31.1 ms** (0.55×) | 56.3 ms |
 
+### `Firestore.Encoder.encode(_:)`
+
+The public encoder still makes `[String: Any]` with `FirebaseDataEncoder`;
+for typed documents it took 1.6× upstream's time. Profiled:
+
+- **The passthrough check** ran for every value the encoder boxes, each
+  element of an array too: 13 dynamic casts (`FirestorePassthroughTypes`). It
+  now remembers the answer for each type but Optionals, which helps the write
+  encoder too.
+- **Unboxing.** When a document has any of Firestore's types, the result is
+  rebuilt to take the boxes out, and every value went through casts to
+  `_PassthroughBox`, `NSDictionary` and `NSArray`, which try Objective-C
+  bridging for each leaf: a third of the time for typed documents. Values
+  are now told apart by their dynamic type first (the casts remain for what
+  swift-corelibs-foundation hands back as Swift collections). Optionals in
+  boxes are unwrapped by a protocol cast instead of a `Mirror`.
+
+`Benchmarks/results/55c69941-dirty-firestore-20261130-190630.jsonl`, 10k
+documents, medians of 10:
+
+| | Before | **Now** | Upstream |
+|---|---:|---:|---:|
+| `Firestore.Encoder.encode` | 58.1 ms | **44.0 ms** | 71.1 ms |
+| … F2-typed | 51.0 ms | **32.6 ms** | 31.3 ms |
+| `setData(from:)` | 51.5 ms | **53.0 ms** | 118 ms |
+| … F2-typed | 31.1 ms | **30.6 ms** | 56.8 ms |
+
 ## Open
 
-- **`Firestore.Encoder.encode(_:)`** still makes `[String: Any]` the old way
-  (typed documents take 1.6× upstream's time); only the writes use the new
-  encoder. Its boxing of Firestore's types could be made cheaper.
 - **The core's parse** of the bridge's values (`UserDataParser`) is most of
   what's left of `setData(from:)`: about 20 of its 51 ms.
