@@ -21,99 +21,102 @@ import FirebaseCore
 import Foundation
 import Testing
 
-@Suite("FirestoreBridgeEncoder")
+/// Serialized, and yielding before each comparison, as FirestoreValueDecoderTests:
+/// in parallel, its cases held the concurrency pool long enough on a slow CI
+/// runner for other suites' timeouts to expire.
+@Suite("FirestoreBridgeEncoder", .serialized)
 struct FirestoreBridgeEncoderTests {
   // MARK: Values
 
   @Test func everyKindOfValue() async throws {
     let firestore = try await FirestoreValueDecoderTests.offlineFirestore()
-    expectSame(Everything(reference: firestore.document("coll/doc")))
+    await expectSame(Everything(reference: firestore.document("coll/doc")))
   }
 
   @Test(arguments: EncodingStrategy.allCases)
   func strategies(_ strategy: EncodingStrategy) async throws {
     let firestore = try await FirestoreValueDecoderTests.offlineFirestore()
     let encoder = strategy.encoder
-    expectSame(Everything(reference: firestore.document("coll/doc")), encoder)
-    expectSame(Shapes(), encoder)
-    expectSame(Edge.Sub(), encoder)
-    expectSame(Edge.SubOfNothing(), encoder)
-    expectSame(Edge.SuperInArray(), encoder)
-    expectSame(Edge.NestedContainerTwice(), encoder)
-    expectSame(["first_key": ["inner_key": 1]], encoder)
-    expectSame(NonConforming(), encoder)
-    expectSame(Edge.UsesUserInfo(), encoder)
+    await expectSame(Everything(reference: firestore.document("coll/doc")), encoder)
+    await expectSame(Shapes(), encoder)
+    await expectSame(Edge.Sub(), encoder)
+    await expectSame(Edge.SubOfNothing(), encoder)
+    await expectSame(Edge.SuperInArray(), encoder)
+    await expectSame(Edge.NestedContainerTwice(), encoder)
+    await expectSame(["first_key": ["inner_key": 1]], encoder)
+    await expectSame(NonConforming(), encoder)
+    await expectSame(Edge.UsesUserInfo(), encoder)
   }
 
   /// Enums with associated values, which synthesized Codable encodes with
   /// nested containers.
-  @Test func nestedContainers() {
-    expectSame(Shapes())
+  @Test func nestedContainers() async {
+    await expectSame(Shapes())
   }
 
   /// Subclasses, which encode their superclass with a super encoder.
-  @Test func superEncoders() {
-    expectSame(Edge.Sub())
-    expectSame(Edge.SubOfNothing())
-    expectSame(Edge.SuperInArray())
+  @Test func superEncoders() async {
+    await expectSame(Edge.Sub())
+    await expectSame(Edge.SubOfNothing())
+    await expectSame(Edge.SuperInArray())
   }
 
   @Test func propertyWrappers() async throws {
     let firestore = try await FirestoreValueDecoderTests.offlineFirestore()
-    expectSame(Wrapped(id: firestore.document("coll/id")))
-    expectSame(Wrapped(id: nil, created: Date(timeIntervalSince1970: 5), modified: Timestamp(seconds: 6, nanoseconds: 7)))
+    await expectSame(Wrapped(id: firestore.document("coll/id")))
+    await expectSame(Wrapped(id: nil, created: Date(timeIntervalSince1970: 5), modified: Timestamp(seconds: 6, nanoseconds: 7)))
   }
 
-  @Test func unusualEncodes() {
-    expectSame(Edge.SameKeyTwice())
-    expectSame(Edge.NestedContainerTwice())
-    expectSame(Edge.Empty())
-    expectSame(Edge.NestedEmpty())
-    expectSame(Edge.Dictionaries())
-    expectSame(Edge.Integers())
+  @Test func unusualEncodes() async {
+    await expectSame(Edge.SameKeyTwice())
+    await expectSame(Edge.NestedContainerTwice())
+    await expectSame(Edge.Empty())
+    await expectSame(Edge.NestedEmpty())
+    await expectSame(Edge.Dictionaries())
+    await expectSame(Edge.Integers())
     // Firestore can't store these, but encodes them.
-    expectSame(Edge.NestedArrays())
+    await expectSame(Edge.NestedArrays())
   }
 
   /// Optionals and existentials, which are treated by the value they hold
   /// rather than by their type.
   @Test func optionalsAndExistentials() async throws {
     let firestore = try await FirestoreValueDecoderTests.offlineFirestore()
-    expectSame(Edge.Optionals(reference: firestore.document("coll/x")))
-    expectSame(Edge.Optionals(reference: nil))
-    expectSame(Edge.Existentials(reference: firestore.document("coll/y")))
+    await expectSame(Edge.Optionals(reference: firestore.document("coll/x")))
+    await expectSame(Edge.Optionals(reference: nil))
+    await expectSame(Edge.Existentials(reference: firestore.document("coll/y")))
     // Twice, as the second time a type's treatment is remembered.
-    expectSame(Edge.Optionals(reference: firestore.document("coll/x")))
-    expectSame(Edge.Existentials(reference: firestore.document("coll/y")))
+    await expectSame(Edge.Optionals(reference: firestore.document("coll/x")))
+    await expectSame(Edge.Existentials(reference: firestore.document("coll/y")))
   }
 
   // MARK: Errors
 
-  @Test func topLevelValuesThatArentDocuments() {
-    expectSame(5)
-    expectSame([1, 2])
-    expectSame("a")
-    expectSame(Int?.none)
-    expectSame(Edge.EncodesNothing())
-    expectSame(Timestamp(seconds: 1, nanoseconds: 0))
-    expectSame(Date(timeIntervalSince1970: 1))
+  @Test func topLevelValuesThatArentDocuments() async {
+    await expectSame(5)
+    await expectSame([1, 2])
+    await expectSame("a")
+    await expectSame(Int?.none)
+    await expectSame(Edge.EncodesNothing())
+    await expectSame(Timestamp(seconds: 1, nanoseconds: 0))
+    await expectSame(Date(timeIntervalSince1970: 1))
   }
 
-  @Test func nonConformingFloats() {
-    expectSame(NonConforming())
-    expectSame(["array": [1.0, Double.infinity]])
-    expectSame(["nested": ["value": -Float.infinity]])
+  @Test func nonConformingFloats() async {
+    await expectSame(NonConforming())
+    await expectSame(["array": [1.0, Double.infinity]])
+    await expectSame(["nested": ["value": -Float.infinity]])
   }
 
-  @Test func errorsFromValuesPassThrough() {
-    expectSame(Edge.Throws())
+  @Test func errorsFromValuesPassThrough() async {
+    await expectSame(Edge.Throws())
   }
 
   /// FirebaseDataEncoder leaves nested containers' keys out of the paths of
   /// the values in them; so does this encoder, as a custom key strategy sees
   /// them.
-  @Test func pathsInNestedContainersAsBefore() {
-    expectSame(Edge.NestedNaN())
+  @Test func pathsInNestedContainersAsBefore() async {
+    await expectSame(Edge.NestedNaN())
     #expect(outcome { try FirestoreBridgeEncoder(Firestore.Encoder()).encode(Edge.NestedNaN()) }
       == .error("invalidValue at inner"))
   }
@@ -175,7 +178,8 @@ struct FirestoreBridgeEncoderTests {
   // MARK: Helpers
 
   private func expectSame<T: Encodable>(_ value: T, _ encoder: Firestore.Encoder = Firestore.Encoder(),
-                                        sourceLocation: SourceLocation = #_sourceLocation) {
+                                        sourceLocation: SourceLocation = #_sourceLocation) async {
+    await Task.yield()
     let new = outcome { try FirestoreBridgeEncoder(encoder).encode(value) }
     let old = outcome { try toBridgeFieldValueMap(encoder.encode(value)) }
     #expect(new == old, "\(T.self)", sourceLocation: sourceLocation)
