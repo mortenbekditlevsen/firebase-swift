@@ -151,6 +151,7 @@ For the 10k items (micro-benchmarks, p50; memory from the allocator):
   (it equals none): every written leaf had one.
 - A listen on large data still computes the compound hash (29 ms here),
   which can't be cached per node: its ranges depend on the whole tree.
+  Now remembered per tree (below).
 
 An earlier version kept a `String` per hash and a pointer in every node: 48
 bytes per node and +23% for the same tree, for the same speed.
@@ -269,11 +270,41 @@ Micro-benchmarks for 10k items, without a network (p50; before → now):
   order, so loads skip the sort. The micro-benchmark's `JSONEncoder` fixture
   doesn't, so it overstates sorting.
 
+## The compound hash
+
+A listen on more than 1 kB of cached data sends a compound hash as well
+(ranges of the data, each hashed, so the server can send just the ranges that
+differ), after estimating the data's size to decide whether to. Both walk
+the whole tree, on the Database actor, for every listen of the data and for
+every listen on a reconnect. The compound hash can't be cached per node, as
+its ranges depend on the whole tree.
+
+- **Built as bytes.** The ranges were `String`s, whose appends keep their
+  UTF-8 bookkeeping up to date: a third of the time. They're `[UInt8]` now,
+  with strings escaped in one pass (most copied whole), numbers written as
+  hex digits directly, and children walked without a closure per node. The
+  size estimate counts keys in UTF-8 bytes instead of characters (grapheme
+  breaking); like the range lengths, it only moves where ranges end, which
+  the client chooses. `FCompoundHashAsBeforeTests` compares the hashes with
+  the old builder's (kept in the test) for random trees, ending ranges
+  anywhere from every leaf to every 200 bytes.
+- **Remembered.** It's a function of the data, and a listen sends the data
+  hash too, which is cached in the nodes: the last 8 trees' size estimates
+  and compound hashes are kept by their data hash, so the same data again
+  (another listen of it, a reconnect) costs a lookup.
+
+Micro-benchmarks, 10k items, p50:
+
+| | Before | Now |
+|---|---:|---:|
+| Compound hash, computed | 30 ms | **18 ms** |
+| Compound hash, the same data again | 30 ms | **42 ns** |
+| Size estimate, computed | 4.2 ms | **3.3 ms** |
+
 ## Open
 
-- **The compound hash isn't cached.** A listen on more than 1 kB of cached
-  data computes it every time: 29 ms for 10k items, on the Database actor.
-  Its ranges depend on the whole tree's size, so it can't be kept per node.
+- **A changed tree's compound hash is computed whole** (18 ms for 10k
+  items): the ranges depend on the whole tree's size.
 - **S4b on Linux** uses about twice the Mac's CPU time; not profiled yet.
 - **The encoder still makes as many allocations as the old path.** It's 4×
   faster, but its containers are reference boxes.

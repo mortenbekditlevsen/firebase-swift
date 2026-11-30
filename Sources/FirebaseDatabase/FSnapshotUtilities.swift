@@ -238,7 +238,9 @@ public enum FSnapshotUtilities {
         case let .children(children):
             var sum = 1 // opening brackets
             for (key, child) in children {
-                sum += key.key.count
+                // In UTF-8 bytes: counting characters breaks graphemes, and
+                // this is an estimate (upstream counts UTF-16 units).
+                sum += key.key.utf8.count
                 sum += 4 // quotes around key and colon and (comma or closing bracket)
                 sum += estimateSerializedNodeSize(child)
             }

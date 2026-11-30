@@ -45,7 +45,7 @@ struct FListenContainer: FSyncTreeHash {
     }
 
     var includeCompoundHash: Bool {
-        FSnapshotUtilities.estimateSerializedNodeSize(serverCache) > kFSizeThresholdForCompoundHash
+        FCompoundHash.estimatedSize(of: serverCache) > kFSizeThresholdForCompoundHash
     }
 }
 
