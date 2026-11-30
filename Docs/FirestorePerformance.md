@@ -158,10 +158,6 @@ result afterwards to take them out.
 
 ## Open
 
-- **Decoding a non-finite number as `Decimal` stops the process**, on both
-  paths (and probably upstream, whose `FirebaseDataDecoder` has the same
-  code): it makes a `Decimal` of the `Double`, and Foundation traps on
-  infinity and NaN. It should throw `dataCorrupted`.
 - **Writing** (`setData(from:)`) still encodes to `[String: Any]` first
   (above). An encoder that writes the bridge's values directly, as the
   Database's `FNodeEncoder` writes nodes, would skip the Foundation
