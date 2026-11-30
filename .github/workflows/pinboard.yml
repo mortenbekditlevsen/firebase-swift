@@ -8,8 +8,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push cancels a pull request's run, but every commit on main gets a
+# whole run of its own: a cancelled run would show as failing on the README's
+# badges, and a finished run shows which merge broke main.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
