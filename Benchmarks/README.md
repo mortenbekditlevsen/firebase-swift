@@ -74,6 +74,13 @@ hang shows up as an error instead of stalling the run.
 | S4b | 5k writes started together | All acknowledgements |
 | S5 | A process caches the 10k children (`S5-prime`); new processes read them offline (`S5-cold`) | From creating the app to the cached value event |
 | S6 | 50 concurrent transactions incrementing one counter | All completions |
+| S6b | 3 clients, each incrementing one counter in 5 transactions in turn, at once, so the server rejects stale attempts | All completions; per iteration, the transactions' attempts (how often their blocks ran: mean, most) and how many gave up ("maxretry") |
+
+S6b waits on the emulator for each round, and the emulator keeps getting faster
+through the first target's whole run, so whichever target runs first is slower
+(the port 12 ms against upstream's 8, or the other way round). Run it in turns
+and compare the later ones:
+`Benchmarks/run.sh --scenarios S6b-contended-transactions --iterations 15 --targets "port upstream port upstream port upstream"`.
 
 Each record has wall-clock time, process CPU time, peak resident memory and
 scenario-specific numbers. The emulator does the server's work for both

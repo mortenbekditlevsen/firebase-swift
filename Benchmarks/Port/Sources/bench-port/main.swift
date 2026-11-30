@@ -18,6 +18,7 @@ import BenchmarkScenarios
 import FirebaseCore
 import FirebaseDatabase
 import Foundation
+import Synchronization
 
 struct PortDriver: BenchmarkDriver {
   let target = "port"
@@ -118,6 +119,20 @@ final class PortClient: BenchmarkClient {
     }
     let snapshot = try await ref.getData()
     return (snapshot.value as? NSNumber)?.intValue ?? 0
+  }
+
+  func incrementCountingAttempts(at path: String) async throws -> (attempts: Int, gaveUp: Bool) {
+    let attempts = Mutex(0)
+    do {
+      _ = try await ref(path).runTransaction { data in
+        attempts.withLock { $0 += 1 }
+        data.value = ((data.value as? NSNumber)?.intValue ?? 0) + 1
+        return .success(withValue: data)
+      }
+      return (attempts.withLock { $0 }, false)
+    } catch let error as NSError where error.localizedDescription == "maxretry" {
+      return (attempts.withLock { $0 }, true)
+    }
   }
 
   func keepSynced(at path: String) async {
