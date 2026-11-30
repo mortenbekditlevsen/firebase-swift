@@ -38,9 +38,10 @@ it's the steps in between that differ:
 - **The port already decoded twice as fast as upstream**, because its
   `[String: Any]` holds Swift values, which the decoder casts more cheaply
   than upstream's bridged `NSDictionary` and `NSNumber`.
-- **`data()` is slower than upstream's**: the port converts twice (the core's
-  values to the bridge's C++ map, then to Swift), where upstream's
-  Objective-C writes Foundation values from the core's values at once.
+- **`data()` was slower than upstream's**: the port converted twice (the
+  core's values to the bridge's C++ map, then to Swift), where upstream's
+  Objective-C writes Foundation values from the core's values at once. It
+  no longer does (below).
 
 ## Decoding from the core's values
 
@@ -73,18 +74,91 @@ documents, medians of 20:
 | `data(as: BenchItem.self)` | 99.5 ms | **17.4 ms** | 179 ms |
 | Query and `data(as:)` | 159 ms | **77 ms** | 240 ms |
 
-With four Firestore types per document as well (a `Timestamp`, a `Date`
-stored as one, a `GeoPoint` and a `DocumentReference`), `data(as:)` takes
-38 ms instead of 105 ms: each of those values costs about 0.5 µs through
-`FirebaseDataDecoder`.
+## Firestore's own types
+
+Timestamps, geo points and references are read in place too, both by
+`data()` and when decoded as `Timestamp`, `GeoPoint` and `DocumentReference`.
+A `Date` with a custom strategy, which the default `.timestamp` is, decodes
+with that strategy, in place: `.timestamp` decodes a `Timestamp` and returns
+its date. Other date strategies, and blobs, vectors, the BSON types and server
+timestamps not set yet, still go through `FirebaseDataDecoder` one value at a
+time. `FirestoreValueDecoderTests` compares both ways with a custom date
+strategy too.
+
+F1-typed: 10k documents of a name and four of Firestore's types (a
+`Timestamp`, a `Date` stored as one, a `GeoPoint`, a `DocumentReference`),
+medians of 20. Before:
+`Benchmarks/results/64088775-firestore-20261128-102438.jsonl`; after:
+`Benchmarks/results/64088775-dirty-firestore-20261128-103242.jsonl`, on a
+machine about 15% slower overall (the query took 68 ms instead of 59, for
+both SDKs), so the ratios to upstream compare best:
+
+| | Before | **Now** | Upstream (before / now) |
+|---|---:|---:|---:|
+| `data(as: TypedItem.self)` | 27.6 ms (0.45×) | **16.2 ms (0.23×)** | 61.9 / 70.6 ms |
+| `data()` | 5.6 ms (0.60×) | **6.0 ms (0.56×)** | 9.3 / 10.8 ms |
+
+## `data()` from the core's values
+
+`data()` makes its `[String: Any]` the same way (`DocumentFields`): nulls,
+booleans, numbers, strings, maps and arrays from the core's values in place,
+and every other value converted as before, one at a time, instead of copying
+the whole document into the bridge's C++ map first. `DocumentFieldsTests`
+compares the result with the old conversion's, value for value and type for
+type (an `NSNumber` of an integer isn't one of a double), for every kind of
+value, nested ones and server timestamps included.
+
+`Benchmarks/results/a681a605-dirty-firestore-20261128-102205.jsonl`, 10k
+documents, medians of 20:
+
+| | Port before | **Port now** | Upstream |
+|---|---:|---:|---:|
+| `data()` | 18 ms | **5.7 ms** | 12.7 ms |
+
+## Writing
+
+F2 writes F1's documents in batches that are never committed, so it measures
+the SDK's work up to the core's mutation: `Firestore.Encoder` makes a
+`[String: Any]`, the bridge copies that into its C++ map
+(`toBridgeFieldValue`), and the core parses that into its values, with
+upstream's validation and sentinels (`UserDataParser`).
+
+The port took 2.2× upstream's time for `setData(from:)`, nearly all of it in
+the bridge copy: 170 ms of 257 for 10k documents, 17 µs for ten fields. It
+reflected on every value with `Mirror` (for Optionals), cast it against up to
+twenty types, bridged Swift numbers to `NSNumber` while checking for real
+ones, made a `String` of each `NSNumber`'s `objCType`, and bridged each nested
+`NSDictionary`. It now recognizes the common types by their dynamic type
+first (strings, numbers, Booleans, null, dictionaries and arrays, native and
+Foundation; timestamps, geo points, references and field values) and sends
+each straight to the case it reached before; the rest go through the cases as
+before, Optionals detected by a protocol cast instead. `BridgeFieldValueTests`
+compares every part of the result with the old conversion's (kept in the
+test), for every kind of value as Swift values, as Foundation values and as
+`Firestore.Encoder` makes them.
+
+Before: `Benchmarks/results/544a47d7-dirty-firestore-20261128-104756.jsonl`;
+after: `Benchmarks/results/544a47d7-dirty-firestore-20261128-105911.jsonl`.
+10k documents, medians of 20:
+
+| | Port before | **Port now** | Upstream |
+|---|---:|---:|---:|
+| Bridge copy | 170 ms | **17.7 ms** | – |
+| `setData` (bridge copy and the core's parse) | 194 ms | **39.4 ms** | 45.8 ms |
+| `setData(from:)` | 257 ms | **96.8 ms** | 117 ms |
+| F2-typed `setData` | 69 ms | **16.7 ms** | 22.0 ms |
+| F2-typed `setData(from:)` | 122 ms | **68.7 ms** | 56.7 ms |
+
+What's left is the encoder: 57 ms of `setData(from:)`'s 97 (upstream's takes
+71), and 49 ms for the typed documents (upstream's 31). Its containers are
+`NSMutableDictionary`s of `NSNumber`s and `NSString`s, which the bridge then
+reads again; and since this port's Firestore types aren't `NSObject`s, it
+boxes each one (with a `Mirror`), and, when there are any, rebuilds the whole
+result afterwards to take them out.
 
 ## Open
 
-- **Firestore's own types** go through `FirebaseDataDecoder` one by one
-  (above). Reading `Timestamp`, `Date` (with the default `.timestamp`
-  strategy), `GeoPoint` and `DocumentReference` in place too would take
-  documents like that most of the rest of the way.
-- **`data()` is 1.4× slower than upstream's**: it converts twice (to the
-  bridge's C++ map, then to Swift). It could make Foundation values from the
-  core's values directly, as the decoder reads them.
-- **Writing** (`setData(from:)`) still encodes to `[String: Any]` first.
+- **Writing** (`setData(from:)`) still encodes to `[String: Any]` first
+  (above). An encoder that writes the bridge's values directly, as the
+  Database's `FNodeEncoder` writes nodes, would skip the Foundation
+  containers, the boxing and the bridge copy.
