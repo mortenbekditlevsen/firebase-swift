@@ -21,7 +21,7 @@ import FirebaseCore
 import Foundation
 import Testing
 
-@Suite("DocumentFields")
+@Suite("DocumentFields", .serialized)
 struct DocumentFieldsTests {
   /// Every kind of value, with server timestamps not set yet.
   @Test(arguments: FirestoreValueDecoderTests.behaviors)

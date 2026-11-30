@@ -131,6 +131,13 @@ them; `Swift/Tests/API/BasicCompileTests.swift` has them too.
   Both throw `dataCorrupted` here, as an integer that doesn't fit does; a NaN
   still decodes as `Decimal.nan`. The Database's `FNodeDecoder` does the
   same (`Decimal(fitting:)` in FirebaseShared).
+- **Nested containers asked for again are found on Linux too.** A keyed
+  container's `nestedContainer(forKey:)` and `nestedUnkeyedContainer(forKey:)`
+  reuse the container already at the key. swift-corelibs-foundation gives an
+  `NSMutableDictionary`'s Foundation container values back as Swift copies, so
+  the encoder there trapped ("non-keyed container already encoded"); it now
+  remembers the nested containers it made. Upstream only runs on Apple
+  platforms.
 
 ## AppCheckCore (`Sources/FirebaseAppCheck/AppCheckCore`)
 
