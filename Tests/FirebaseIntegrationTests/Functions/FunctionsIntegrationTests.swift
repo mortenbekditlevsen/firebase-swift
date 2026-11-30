@@ -294,150 +294,175 @@ struct FunctionsIntegrationTests {
       #expect(error.userInfo[FunctionsErrorDetailsKey] == nil)
     }
   }
+}
 
-  // MARK: - Streaming
+// MARK: - Streaming
 
-  @Test func streamsMessages() async throws {
-    let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStream")
-    let messages: [String] = try await callable.stream().reduce([]) { $0 + [$1] }
-    #expect(messages == ["hello", "world", "this", "is", "cool"])
-  }
+extension FunctionsIntegrationTests {
+  /// One at a time: run together, the streams slowed the emulator enough on a
+  /// loaded CI runner that some passed the time limit (16 streams at once took
+  /// 23 seconds on a typical run and over 60 on a slow one).
+  @Suite(.serialized)
+  struct Streaming {
+    let emulatorApp: EmulatorApp
+    let functions: Functions
 
-  @Test func streamResponseIncludesTheResult() async throws {
-    let callable: Callable<EmptyRequest, StreamResponse<String, String>> =
-      functions.httpsCallable("genStream")
-    var contents: [String] = []
-    for try await response in try callable.stream() {
-      switch response {
-      case let .message(message): contents.append(message)
-      case let .result(result): contents.append(result)
-      }
+    init() throws {
+      emulatorApp = try EmulatorApp()
+      functions = try emulatorApp.functions()
     }
-    #expect(contents == ["hello", "world", "this", "is", "cool", "hello world this is cool"])
-  }
 
-  @Test func streamsCodableObjects() async throws {
-    let callable: Callable<[Location], StreamResponse<WeatherForecast, WeatherForecastReport>> =
-      functions.httpsCallable("genStreamWeather")
-    var messages: [WeatherForecast] = []
-    var report: WeatherForecastReport?
-    for try await response in try callable.stream(forecasts.map(\.location)) {
-      switch response {
-      case let .message(message): messages.append(message)
-      case let .result(result): report = result
-      }
+    /// The error a stream throws, once it has been read to the end.
+    private func streamError<Element>(
+      _ stream: AsyncThrowingStream<Element, Error>
+    ) async throws -> FunctionsError {
+      try #require(await #expect(throws: FunctionsError.self) {
+        for try await _ in stream {}
+      })
     }
-    #expect(messages == forecasts)
-    #expect(report == WeatherForecastReport(forecasts: forecasts))
-  }
 
-  @Test func streamMessagesThatDontDecodeAreDataLoss() async throws {
-    let callable: Callable<[Location], StreamResponse<WeatherForecast, WeatherForecastReport>> =
-      functions.httpsCallable("genStreamWeatherError")
-    let error = try await streamError(callable.stream([Location(name: "Toronto")]))
-    #expect(error.code == .dataLoss)
-    #expect(error.errorUserInfo[NSUnderlyingErrorKey] is DecodingError)
-  }
-
-  @Test func streamResultsThatDontDecodeAreDataLoss() async throws {
-    let callable: Callable<[Location], StreamResponse<WeatherForecast, String>> =
-      functions.httpsCallable("genStreamWeather")
-    let error = try await streamError(callable.stream([Location(name: "Toronto")]))
-    #expect(error.code == .dataLoss)
-    #expect(error.errorUserInfo[NSUnderlyingErrorKey] is DecodingError)
-  }
-
-  @Test func streamMessagesOfTheWrongTypeAreDataLoss() async throws {
-    let callable: Callable<EmptyRequest, Int> = functions.httpsCallable("genStream")
-    let error = try await streamError(callable.stream())
-    #expect(error.code == .dataLoss)
-    #expect(error.errorUserInfo[NSUnderlyingErrorKey] is DecodingError)
-  }
-
-  @Test func streamingANonexistentFunctionIsNotFound() async throws {
-    let callable: Callable<EmptyRequest, String> = functions.httpsCallable("nonexistentFunction")
-    let error = try await streamError(callable.stream())
-    #expect(error.code == .notFound)
-    #expect(error.localizedDescription == "NOT FOUND")
-  }
-
-  @Test func streamErrorsAreInternal() async throws {
-    let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStreamError")
-    let error = try await streamError(callable.stream())
-    #expect(error.code == .internal)
-    #expect(error.localizedDescription == "INTERNAL")
-  }
-
-  @Test func streamRequestsThatDontEncodeAreInvalidArguments() throws {
-    struct Unencodable: Encodable, Sendable {
-      func encode(to encoder: any Encoder) throws {
-        throw EncodingError.invalidValue("", .init(codingPath: [], debugDescription: ""))
-      }
+    @Test func streamsMessages() async throws {
+      let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStream")
+      let messages: [String] = try await callable.stream().reduce([]) { $0 + [$1] }
+      #expect(messages == ["hello", "world", "this", "is", "cool"])
     }
-    let callable: Callable<Unencodable, String> = functions.httpsCallable("genStream")
-    let error = try #require(throws: FunctionsError.self) { _ = try callable.stream(Unencodable()) }
-    #expect(error.code == .invalidArgument)
-    #expect(error.errorUserInfo[NSUnderlyingErrorKey] is EncodingError)
-  }
 
-  @Test func streamingANonStreamingFunctionIsDataLoss() async throws {
-    let callable: Callable<Int16, Int> = functions.httpsCallable("scalarTest")
-    let error = try await streamError(callable.stream(17))
-    #expect(error.code == .dataLoss)
-    #expect(error.localizedDescription == "Unexpected format for streamed response.")
-  }
-
-  @Test func emptyStream() async throws {
-    let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStreamEmpty")
-    let messages: [String] = try await callable.stream().reduce([]) { $0 + [$1] }
-    #expect(messages.isEmpty)
-  }
-
-  @Test func resultOnlyStreamYieldsNoMessages() async throws {
-    let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStreamResultOnly")
-    let messages: [String] = try await callable.stream().reduce([]) { $0 + [$1] }
-    #expect(messages.isEmpty)
-  }
-
-  @Test func resultOnlyStreamResponse() async throws {
-    struct EmptyResponse: Decodable, Sendable {}
-    let callable: Callable<EmptyRequest, StreamResponse<EmptyResponse, String>> =
-      functions.httpsCallable("genStreamResultOnly")
-    var result: String?
-    for try await response in try callable.stream() {
-      switch response {
-      case .message: Issue.record("The stream shouldn't yield messages")
-      case let .result(value): result = value
+    @Test func streamResponseIncludesTheResult() async throws {
+      let callable: Callable<EmptyRequest, StreamResponse<String, String>> =
+        functions.httpsCallable("genStream")
+      var contents: [String] = []
+      for try await response in try callable.stream() {
+        switch response {
+        case let .message(message): contents.append(message)
+        case let .result(result): contents.append(result)
+        }
       }
+      #expect(contents == ["hello", "world", "this", "is", "cool", "hello world this is cool"])
     }
-    #expect(result == "Only a result")
-  }
 
-  @Test func streamTimeoutIsUnavailable() async throws {
-    var callable: Callable<EmptyRequest, String> = functions.httpsCallable("slowTest")
-    callable.timeoutInterval = 1
-    let error = try await streamError(callable.stream())
-    #expect(error.code == .unavailable)
-    #expect(error.errorUserInfo[NSUnderlyingErrorKey] is URLError)
-  }
-
-  @Test func streamsIgnoreHeartbeatComments() async throws {
-    let callable: Callable<EmptyRequest, StreamResponse<String, String>> =
-      functions.httpsCallable("genStreamHeartbeat")
-    var contents: [String] = []
-    for try await response in try callable.stream() {
-      switch response {
-      case let .message(message): contents.append(message)
-      case let .result(result): contents.append(result)
+    @Test func streamsCodableObjects() async throws {
+      let callable: Callable<[Location], StreamResponse<WeatherForecast, WeatherForecastReport>> =
+        functions.httpsCallable("genStreamWeather")
+      var messages: [WeatherForecast] = []
+      var report: WeatherForecastReport?
+      for try await response in try callable.stream(forecasts.map(\.location)) {
+        switch response {
+        case let .message(message): messages.append(message)
+        case let .result(result): report = result
+        }
       }
+      #expect(messages == forecasts)
+      #expect(report == WeatherForecastReport(forecasts: forecasts))
     }
-    #expect(contents == ["after the pings", "done"])
-  }
 
-  @Test func streamsLargeData() async throws {
-    let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStreamLargeData")
-    let data: String = try await callable.stream().reduce("") { $0 + $1 }
-    #expect(data == String(repeating: "A", count: 10000))
+    @Test func streamMessagesThatDontDecodeAreDataLoss() async throws {
+      let callable: Callable<[Location], StreamResponse<WeatherForecast, WeatherForecastReport>> =
+        functions.httpsCallable("genStreamWeatherError")
+      let error = try await streamError(callable.stream([Location(name: "Toronto")]))
+      #expect(error.code == .dataLoss)
+      #expect(error.errorUserInfo[NSUnderlyingErrorKey] is DecodingError)
+    }
+
+    @Test func streamResultsThatDontDecodeAreDataLoss() async throws {
+      let callable: Callable<[Location], StreamResponse<WeatherForecast, String>> =
+        functions.httpsCallable("genStreamWeather")
+      let error = try await streamError(callable.stream([Location(name: "Toronto")]))
+      #expect(error.code == .dataLoss)
+      #expect(error.errorUserInfo[NSUnderlyingErrorKey] is DecodingError)
+    }
+
+    @Test func streamMessagesOfTheWrongTypeAreDataLoss() async throws {
+      let callable: Callable<EmptyRequest, Int> = functions.httpsCallable("genStream")
+      let error = try await streamError(callable.stream())
+      #expect(error.code == .dataLoss)
+      #expect(error.errorUserInfo[NSUnderlyingErrorKey] is DecodingError)
+    }
+
+    @Test func streamingANonexistentFunctionIsNotFound() async throws {
+      let callable: Callable<EmptyRequest, String> = functions.httpsCallable("nonexistentFunction")
+      let error = try await streamError(callable.stream())
+      #expect(error.code == .notFound)
+      #expect(error.localizedDescription == "NOT FOUND")
+    }
+
+    @Test func streamErrorsAreInternal() async throws {
+      let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStreamError")
+      let error = try await streamError(callable.stream())
+      #expect(error.code == .internal)
+      #expect(error.localizedDescription == "INTERNAL")
+    }
+
+    @Test func streamRequestsThatDontEncodeAreInvalidArguments() throws {
+      struct Unencodable: Encodable, Sendable {
+        func encode(to encoder: any Encoder) throws {
+          throw EncodingError.invalidValue("", .init(codingPath: [], debugDescription: ""))
+        }
+      }
+      let callable: Callable<Unencodable, String> = functions.httpsCallable("genStream")
+      let error = try #require(throws: FunctionsError.self) { _ = try callable.stream(Unencodable()) }
+      #expect(error.code == .invalidArgument)
+      #expect(error.errorUserInfo[NSUnderlyingErrorKey] is EncodingError)
+    }
+
+    @Test func streamingANonStreamingFunctionIsDataLoss() async throws {
+      let callable: Callable<Int16, Int> = functions.httpsCallable("scalarTest")
+      let error = try await streamError(callable.stream(17))
+      #expect(error.code == .dataLoss)
+      #expect(error.localizedDescription == "Unexpected format for streamed response.")
+    }
+
+    @Test func emptyStream() async throws {
+      let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStreamEmpty")
+      let messages: [String] = try await callable.stream().reduce([]) { $0 + [$1] }
+      #expect(messages.isEmpty)
+    }
+
+    @Test func resultOnlyStreamYieldsNoMessages() async throws {
+      let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStreamResultOnly")
+      let messages: [String] = try await callable.stream().reduce([]) { $0 + [$1] }
+      #expect(messages.isEmpty)
+    }
+
+    @Test func resultOnlyStreamResponse() async throws {
+      struct EmptyResponse: Decodable, Sendable {}
+      let callable: Callable<EmptyRequest, StreamResponse<EmptyResponse, String>> =
+        functions.httpsCallable("genStreamResultOnly")
+      var result: String?
+      for try await response in try callable.stream() {
+        switch response {
+        case .message: Issue.record("The stream shouldn't yield messages")
+        case let .result(value): result = value
+        }
+      }
+      #expect(result == "Only a result")
+    }
+
+    @Test func streamTimeoutIsUnavailable() async throws {
+      var callable: Callable<EmptyRequest, String> = functions.httpsCallable("slowTest")
+      callable.timeoutInterval = 1
+      let error = try await streamError(callable.stream())
+      #expect(error.code == .unavailable)
+      #expect(error.errorUserInfo[NSUnderlyingErrorKey] is URLError)
+    }
+
+    @Test func streamsIgnoreHeartbeatComments() async throws {
+      let callable: Callable<EmptyRequest, StreamResponse<String, String>> =
+        functions.httpsCallable("genStreamHeartbeat")
+      var contents: [String] = []
+      for try await response in try callable.stream() {
+        switch response {
+        case let .message(message): contents.append(message)
+        case let .result(result): contents.append(result)
+        }
+      }
+      #expect(contents == ["after the pings", "done"])
+    }
+
+    @Test func streamsLargeData() async throws {
+      let callable: Callable<EmptyRequest, String> = functions.httpsCallable("genStreamLargeData")
+      let data: String = try await callable.stream().reduce("") { $0 + $1 }
+      #expect(data == String(repeating: "A", count: 10000))
+    }
   }
 }
 
