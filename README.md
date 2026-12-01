@@ -1,5 +1,10 @@
 # firebase-swift
 
+[![CI](https://github.com/mortenbekditlevsen/firebase-swift/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/mortenbekditlevsen/firebase-swift/actions/workflows/ci.yml)
+[![Pinboard](https://github.com/mortenbekditlevsen/firebase-swift/actions/workflows/pinboard.yml/badge.svg?branch=main&event=push)](https://github.com/mortenbekditlevsen/firebase-swift/actions/workflows/pinboard.yml)
+[![Swift 6.2 | 6.3](https://img.shields.io/badge/Swift-6.2%20%7C%206.3-F05138?logo=swift&logoColor=white)](#platforms)
+[![Platforms: iOS | macOS | tvOS | watchOS | Mac Catalyst | Linux | Android | Windows](https://img.shields.io/badge/Platforms-iOS%20%7C%20macOS%20%7C%20tvOS%20%7C%20watchOS%20%7C%20Mac%20Catalyst%20%7C%20Linux%20%7C%20Android%20%7C%20Windows-blue)](#platforms)
+
 A Swift port of the [Firebase Apple SDK](https://github.com/firebase/firebase-ios-sdk)
 (release 13.2.0) that runs on Apple platforms, Linux, Android and Windows. There is no
 Objective-C: Auth, Database, Functions, Storage and App Check are written in
