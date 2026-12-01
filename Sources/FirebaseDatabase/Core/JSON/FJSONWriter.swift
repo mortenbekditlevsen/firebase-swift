@@ -58,17 +58,9 @@ struct FJSONWriter {
             try write(node)
         case let string as String:
             write(string: string)
-        case _ where isBoolean(value):
-            let bool = (value as? Bool) ?? (value as? NSNumber)?.boolValue ?? false
-            buffer.writeStaticString(bool ? "true" : "false")
-        case let number as Int:
-            try write(leaf: .int64(Int64(number)))
-        case let number as Int64:
-            try write(leaf: .int64(number))
-        case let number as Double:
-            try write(double: number)
-        case let number as NSNumber:
-            try write(leaf: .number(number))
+        // Collections before the numbers: the casts to NSNumber (and to
+        // numbers, through it) try the bridge first, which on
+        // swift-corelibs-foundation copies a collection into Foundation objects.
         case let dictionary as [String: Any]:
             buffer.writeInteger(UInt8(ascii: "{"))
             var first = true
@@ -84,6 +76,17 @@ struct FJSONWriter {
                 try write(child)
             }
             buffer.writeInteger(UInt8(ascii: "]"))
+        case _ where isBoolean(value):
+            let bool = (value as? Bool) ?? (value as? NSNumber)?.boolValue ?? false
+            buffer.writeStaticString(bool ? "true" : "false")
+        case let number as Int:
+            try write(leaf: .int64(Int64(number)))
+        case let number as Int64:
+            try write(leaf: .int64(number))
+        case let number as Double:
+            try write(double: number)
+        case let number as NSNumber:
+            try write(leaf: .number(number))
         case is NSNull:
             buffer.writeStaticString("null")
         default:
