@@ -57,7 +57,7 @@ class AppCheckCoreBackoffWrapperTests: XCTestCase {
       errorHandler: errorHandler
     )
 
-    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 5.0)
+    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 0.1)
 
     XCTAssertEqual(result as? NSObject, operationResult as? NSObject)
   }
@@ -98,7 +98,7 @@ class AppCheckCoreBackoffWrapperTests: XCTestCase {
       XCTAssertTrue(isBackoffError(error as NSError))
     }
 
-    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 5.0)
+    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 0.1)
 
     // Check backoff one minute before allowing retry
     setUpOperationError()
@@ -118,7 +118,7 @@ class AppCheckCoreBackoffWrapperTests: XCTestCase {
       XCTAssertTrue(isBackoffError(error as NSError))
     }
 
-    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 5.0)
+    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 0.1)
 
     // Check backoff one minute after allowing retry
     setUpOperationError()
@@ -179,7 +179,7 @@ class AppCheckCoreBackoffWrapperTests: XCTestCase {
       operationProvider,
       errorHandler: errorHandler
     )
-    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 5.0)
+    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 0.1)
     XCTAssertEqual(result as? NSObject, operationResult as? NSObject)
 
     // Set up operation failure (no backoff after success)
@@ -351,7 +351,7 @@ class AppCheckCoreBackoffWrapperTests: XCTestCase {
       XCTAssertTrue(isBackoffError(error as NSError))
     }
 
-    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 5.0)
+    await fulfillment(of: [operationFinishExpectation, errorHandlerExpectation], timeout: 0.1)
 
     // Test backoff after max interval
     currentDate = lastFailureDate.addingTimeInterval(maxBackoff + 0.5)
