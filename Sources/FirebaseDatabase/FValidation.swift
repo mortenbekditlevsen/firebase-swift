@@ -126,7 +126,7 @@ public enum FValidation {
                 handleError("String exceeds max size of \(kFirebaseMaxLeafSize) utf8 bytes:")
             }
             return true
-        } else if let numberVal = value as? NSNumber {
+        } else if !isSwiftCollection(value), let numberVal = value as? NSNumber {
             // Cannot store NaN, but otherwise can store NSNumbers.
             guard !NSDecimalNumber.notANumber.isEqual(to: numberVal) else {
                 handleError("Cannot store NaN at path:")
@@ -140,7 +140,7 @@ public enum FValidation {
                 return true
             }
             return false
-        } else if value == nil || (value as? NSNull) === NSNull() {
+        } else if value == nil || isNull(value!) {
             // Null is valid type to store at leaf
             return true
         }
@@ -190,10 +190,15 @@ public enum FValidation {
         }
     }
 
-    static let invalidPathCharacters: CharacterSet = CharacterSet(charactersIn: "[].#$")
-
+    /// By their UTF-8, which only has these ASCII bytes where the string has
+    /// these characters: `rangeOfCharacter(from:)` with a `CharacterSet` is
+    /// slow on swift-corelibs-foundation, and every key of every write is
+    /// checked.
     static func isValidPathString(_ pathString: String) -> Bool {
-        !pathString.isEmpty && pathString.rangeOfCharacter(from: invalidPathCharacters) == nil
+        !pathString.isEmpty && !pathString.utf8.contains {
+            $0 == UInt8(ascii: "[") || $0 == UInt8(ascii: "]") || $0 == UInt8(ascii: ".")
+                || $0 == UInt8(ascii: "#") || $0 == UInt8(ascii: "$")
+        }
     }
 
     static func validateFrom(_ fn: String, validPathString pathString: String) {
@@ -218,8 +223,11 @@ public enum FValidation {
         self.validateFrom(fn, validRootPathString: pathString)
     }
 
-    static let invalidKeyCharacters: CharacterSet = CharacterSet(charactersIn: "[].#$/")
+    /// As `isValidPathString`, and without "/".
     static func isValidKey(_ key: String) -> Bool {
-        !key.isEmpty && key.rangeOfCharacter(from: invalidKeyCharacters) == nil
+        !key.isEmpty && !key.utf8.contains {
+            $0 == UInt8(ascii: "[") || $0 == UInt8(ascii: "]") || $0 == UInt8(ascii: ".")
+                || $0 == UInt8(ascii: "#") || $0 == UInt8(ascii: "$") || $0 == UInt8(ascii: "/")
+        }
     }
 }

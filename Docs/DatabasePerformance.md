@@ -175,6 +175,36 @@ The emulator shares the container's 8 cores, so wall times aren't comparable
 with the Mac's. CPU times are roughly the Mac's, except S4b's (about twice),
 and peak memory is about twice the Mac's, as glibc's allocator keeps more.
 
+### S4b's CPU on Linux
+
+S4b had used about 1.4× the Mac's CPU on Linux (714 ms against 506, in a
+`swift:6.2` container on the same Mac). Profiled with `perf`, 30% of it was
+`swift_dynamicCast`, nearly all of that casting Swift dictionaries to
+Foundation classes: `val as? NSNull` and `value as? NSNumber` in building a
+written value's node, and the `NSNumber` and number cases before the
+dictionary case in `FJSONWriter`. Such a cast can't succeed, but tries the
+bridge first, and swift-corelibs-foundation's bridge copies the whole
+dictionary into an `NSDictionary` of boxed values (on Darwin, the bridge is
+lazy). Another 10% was key validation's `rangeOfCharacter(from:)` with a
+`CharacterSet`, which goes through CoreFoundation there.
+
+- Swift arrays and dictionaries are recognized by a marker protocol, which a
+  cast never bridges for, and skip the casts to `NSNull` and `NSNumber`;
+  `FJSONWriter` checks for collections before numbers.
+- Keys and paths are checked by their UTF-8 bytes (the invalid characters
+  are all ASCII, which UTF-8 only has where the string has them).
+
+S4b, medians, 5 iterations on Linux, 4 rounds of 5 in turns on the Mac:
+
+| | Before (CPU ms) | After (CPU ms) |
+|---|---:|---:|
+| Linux | 714 | **484** |
+| Mac | 567 | **527** |
+
+`swift_dynamicCast` no longer shows in the Linux profile; what's left is the
+write tree's own work (`FImmutableTree.setTree`, `FWriteTree.removeWriteId`),
+as on the Mac.
+
 ## What made the difference
 
 Port medians by phase, in ms:
@@ -274,7 +304,6 @@ Micro-benchmarks for 10k items, without a network (p50; before → now):
 - **The compound hash isn't cached.** A listen on more than 1 kB of cached
   data computes it every time: 29 ms for 10k items, on the Database actor.
   Its ranges depend on the whole tree's size, so it can't be kept per node.
-- **S4b on Linux** uses about twice the Mac's CPU time; not profiled yet.
 - **The encoder still makes as many allocations as the old path.** It's 4×
   faster, but its containers are reference boxes.
 - **Parsing builds a tree.** It's 2× JSONSerialization alone, which makes

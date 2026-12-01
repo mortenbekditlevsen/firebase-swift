@@ -79,7 +79,7 @@ public enum FSnapshotUtilities {
          if priority == nil, let leaf = swiftLeaf(val, withValidationFrom: fn, path: path) {
              return FNode.leaf(leaf, priority: .empty)
          }
-         if (val as? NSNull) === NSNull() {
+         if isNull(val) {
              return .empty
          }
          var value: Any = val
@@ -108,10 +108,10 @@ public enum FSnapshotUtilities {
 
          if isLeafNode {
              let leafValue: LeafValue
-             if isBoolean(value), let boolVal = value as? Bool {
+             if !isSwiftCollection(value), isBoolean(value), let boolVal = value as? Bool {
                  // Check Bool before NSNumber since Bool bridges to NSNumber
                  leafValue = .bool(boolVal)
-             } else if let numVal = value as? NSNumber {
+             } else if !isSwiftCollection(value), let numVal = value as? NSNumber {
                  leafValue = .number(numVal)
              } else if let strVal = value as? String {
                  leafValue = .string(strVal)
@@ -319,6 +319,25 @@ public enum FSnapshotUtilities {
         output += "\""
     }
 
+}
+
+/// A Swift array or dictionary. Casting one to a Foundation class (`as?
+/// NSNumber`, `as? NSNull`) can't succeed, but tries the bridge first, which
+/// on swift-corelibs-foundation copies the whole collection into Foundation
+/// objects (on Darwin, the bridge is lazy): that was a quarter of the CPU time
+/// of S4b's writes on Linux. Checking for this protocol never bridges.
+private protocol FSwiftCollection {}
+extension Array: FSwiftCollection {}
+extension Dictionary: FSwiftCollection {}
+
+func isSwiftCollection(_ value: Any) -> Bool {
+    value is any FSwiftCollection
+}
+
+/// Whether `value` is `NSNull`, without bridging a Swift collection to find
+/// out.
+func isNull(_ value: Any) -> Bool {
+    !isSwiftCollection(value) && (value as? NSNull) === NSNull()
 }
 
 /// Whether `value` is a Boolean rather than a number. `as? Bool` alone isn't
