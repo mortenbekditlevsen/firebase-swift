@@ -122,6 +122,9 @@ them; `Swift/Tests/API/BasicCompileTests.swift` has them too.
   `_PassthroughBox` while encoding and unwrapped at the top level. That only
   happens when a passthrough value was actually encoded, so the output for
   Functions and Database is unchanged.
+  The unwrapping tells values apart by their dynamic type before casting
+  (casts try Objective-C bridging for every leaf), and Optionals in boxes
+  are unwrapped by a protocol cast rather than a `Mirror`.
 - **Booleans aren't decoded as numbers.** Upstream compares against
   `kCFBooleanTrue`/`kCFBooleanFalse`; that's kept on Darwin, and elsewhere a
   Swift `Bool` is recognized by its dynamic type.

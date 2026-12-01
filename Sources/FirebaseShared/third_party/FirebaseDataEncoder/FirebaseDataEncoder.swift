@@ -312,29 +312,58 @@ fileprivate final class _PassthroughBox: NSObject {
 
 /// Non-nil Optionals pass `isPassthroughType` checks (`t is Timestamp`), but
 /// must be stored unwrapped, as upstream's `as? NSObject` cast did implicitly.
+/// Found by a protocol cast rather than a `Mirror`, which cost more than the
+/// rest of boxing.
 fileprivate func _unwrapOptional(_ value: Any) -> Any {
-  let mirror = Mirror(reflecting: value)
-  guard mirror.displayStyle == .optional, let wrapped = mirror.children.first?.value else {
+  guard let optional = value as? any _OptionalValue, let wrapped = optional._wrappedAsAny else {
     return value
   }
   return _unwrapOptional(wrapped)
 }
 
+/// An `Optional`, whatever it wraps.
+fileprivate protocol _OptionalValue {
+  var _wrappedAsAny: Any? { get }
+}
+
+extension Optional: _OptionalValue {
+  fileprivate var _wrappedAsAny: Any? { map { $0 } }
+}
+
 fileprivate func _unboxPassthroughValues(_ object: Any) -> Any {
+  // By the value's dynamic type first: the casts below try Objective-C
+  // bridging for every leaf, which cost more than the rest of encoding.
+  let type = Swift.type(of: object)
+  if type == _PassthroughBox.self {
+    return unsafeDowncast(object as AnyObject, to: _PassthroughBox.self).value
+  } else if type is NSDictionary.Type {
+    return _unboxPassthroughValues(in: unsafeDowncast(object as AnyObject, to: NSDictionary.self))
+  } else if type is NSArray.Type {
+    return unsafeDowncast(object as AnyObject, to: NSArray.self).map(_unboxPassthroughValues)
+  } else if type is NSString.Type || type is NSNumber.Type || type is NSNull.Type || type is NSData.Type
+              || type == String.self || type == Int.self || type == Double.self || type == Bool.self {
+    return object
+  }
+  // swift-corelibs-foundation hands nested containers back as Swift
+  // collections, which these cases bridge.
   switch object {
   case let box as _PassthroughBox:
     return box.value
   case let dictionary as NSDictionary:
-    var result: [String: Any] = [:]
-    for (key, value) in dictionary {
-      result[(key as? String) ?? String(describing: key)] = _unboxPassthroughValues(value)
-    }
-    return result
+    return _unboxPassthroughValues(in: dictionary)
   case let array as NSArray:
     return array.map(_unboxPassthroughValues)
   default:
     return object
   }
+}
+
+fileprivate func _unboxPassthroughValues(in dictionary: NSDictionary) -> [String: Any] {
+  var result: [String: Any] = .init(minimumCapacity: dictionary.count)
+  for (key, value) in dictionary {
+    result[(key as? String) ?? String(describing: key)] = _unboxPassthroughValues(value)
+  }
+  return result
 }
 
 // MARK: - __JSONEncoder
