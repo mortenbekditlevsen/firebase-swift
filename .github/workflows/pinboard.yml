@@ -15,6 +15,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
+# Caches are saved on main only, as in ci.yml.
 jobs:
   pinboard:
     strategy:
@@ -53,7 +54,8 @@ jobs:
       # xctest-dynamic-overlay, which then didn't compile. .build's children
       # rather than .build: the cache hands tar the paths it matched, and tar
       # archives a directory with everything in it, exclusions or not.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: build-cache
         with:
           path: |
             Examples/Pinboard/.build/*
@@ -73,7 +75,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: emulators-cache
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('Examples/Pinboard/firebase.json') }}
@@ -87,3 +90,15 @@ jobs:
         env:
           PINBOARD_EMULATORS: 1
         run: firebase emulators:exec "swift run --skip-build pinboard-check"
+      - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Examples/Pinboard/.build/*
+            !Examples/Pinboard/.build/checkouts
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - if: github.ref == 'refs/heads/main' && steps.emulators-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{ steps.emulators-cache.outputs.cache-primary-key }}
