@@ -86,21 +86,21 @@ struct DatabaseAPITests {
     @Test func iteratingListensAndStoppingUnlistens() async throws {
         let wire = try await connected()
         let ref = root.child("items")
-        let reader = Task {
-            var seen: [Int] = []
-            for try await snapshot in ref.values() {
-                seen.append((snapshot.value as? NSNumber)?.intValue ?? -1)
-                if seen.count == 2 { break }
-            }
-            return seen
+        // Iterated here rather than in a task, so the time limit can cancel
+        // the waits.
+        do {
+            var values = ref.values().makeAsyncIterator()
+            let listen = try await wire.nextRequest("q")
+            #expect(listen.body["p"] as? String == "/items")
+            pushData(wire, path: "items", 1)
+            wire.respond(to: listen.number, data: [:])
+            #expect(try await values.next()?.value as? NSNumber == 1)
+            // A local write is seen at once. Written only after the server's
+            // value is seen: written before, it would hide that value.
+            ref.setValue(2)
+            #expect(try await values.next()?.value as? NSNumber == 2)
         }
-        let listen = try await wire.nextRequest("q")
-        #expect(listen.body["p"] as? String == "/items")
-        pushData(wire, path: "items", 1)
-        wire.respond(to: listen.number, data: [:])
-        // A local write is seen at once.
-        ref.setValue(2)
-        #expect(try await reader.value == [1, 2])
+        // Dropping the iterator stops listening.
         let unlisten = try await wire.nextRequest("n")
         #expect(unlisten.body["p"] as? String == "/items")
     }

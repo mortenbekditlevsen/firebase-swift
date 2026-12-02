@@ -15,6 +15,10 @@ concurrency:
 
 # Test steps have timeouts (several times their usual length), so a hung test
 # fails the run instead of holding it until GitHub's six-hour limit.
+#
+# Caches are saved on main only; pull requests restore main's. GitHub keeps
+# 10 GB of caches per repository and evicts the rest, and copies saved for
+# each pull request had main's evicted.
 jobs:
   license-headers:
     runs-on: ubuntu-latest
@@ -27,7 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: swift --version
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: build-cache
         with:
           path: .build
           key: macos-spm-${{ hashFiles('Package.resolved') }}
@@ -47,7 +52,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: emulators-cache
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('firebase.json') }}
@@ -68,13 +74,24 @@ jobs:
           firebase emulators:exec --config Tests/Emulator/firebase.enterprise.json
           --project demo-firebase-swift --only firestore
           "swift test --skip-build --filter 'FirebaseFirestoreIntegrationTests.(Pipeline|QueryToPipeline|Search|RealtimePipeline)'"
+      - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - if: github.ref == 'refs/heads/main' && steps.emulators-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{ steps.emulators-cache.outputs.cache-primary-key }}
 
   ios:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
       - run: xcodebuild -version
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: build-cache
         with:
           path: .build-ios-packages
           key: ios-spm-${{ hashFiles('Package.resolved') }}
@@ -95,7 +112,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: emulators-cache
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('firebase.json') }}
@@ -105,12 +123,23 @@ jobs:
         timeout-minutes: 60
         # Without -quiet, which hides why a test failed.
         run: scripts/test-ios.sh -clonedSourcePackagesDirPath .build-ios-packages
+      - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build-ios-packages
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - if: github.ref == 'refs/heads/main' && steps.emulators-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{ steps.emulators-cache.outputs.cache-primary-key }}
 
   other-apple-platforms:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: build-cache
         with:
           path: .build-ios-packages
           key: ios-spm-${{ hashFiles('Package.resolved') }}
@@ -131,6 +160,11 @@ jobs:
             xcodebuild build -scheme "$scheme" -destination 'generic/platform=watchOS Simulator' \
               -clonedSourcePackagesDirPath .build-ios-packages -quiet
           done
+      - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build-ios-packages
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
   # Cross-compiles with the Swift SDK for Android and runs the unit tests in an
   # Android emulator. The integration tests skip themselves: the Firebase
@@ -141,13 +175,20 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: build-cache
         with:
           path: .build
           key: android-spm-${{ hashFiles('Package.resolved') }}
           restore-keys: android-spm-
-      - uses: skiptools/swift-android-action@v2
-        timeout-minutes: 90
+      # Usually 10–38 minutes, building included. The emulator sometimes hangs
+      # inside the action, where a step can't have its own timeout: adb is
+      # killed just after the emulator boots from the cached snapshot. Its
+      # failure is then retried below.
+      - id: android
+        uses: skiptools/swift-android-action@v2
+        timeout-minutes: 50
+        continue-on-error: true
         with:
           swift-version: '6.3'
           free-disk-space: true
@@ -155,22 +196,33 @@ jobs:
           # Android, which isn't writable, so Firestore's data directory
           # can't be created under it.
           test-env: XDG_DATA_HOME=/data/local/tmp
-      # On Android, Swift writes fatal errors to logcat, not the terminal, so a
-      # crash only shows as a signal. Rerun the action's test script in a new
-      # emulator and print the crash log.
-      - name: Android crash log
+      - name: Check that the action built the tests
+        if: steps.android.outcome == 'failure'
+        run: >-
+          test -f .build/x86_64-unknown-linux-android28/debug/run-android-tests.sh ||
+          { echo "::error::The Android action failed before the tests were built"; exit 1; }
+      # Reruns the action's test script in a new emulator, booted without the
+      # snapshot. On Android, Swift writes fatal errors to logcat, not the
+      # terminal, so a crash only shows as a signal: if the tests fail again,
+      # this prints the crash log.
+      - name: Android tests, again in a new emulator
         timeout-minutes: 30
-        if: failure()
+        if: steps.android.outcome == 'failure'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 28
           arch: x86_64
           emulator-options: -no-window -noaudio -no-boot-anim -no-snapshot
           script: >-
-            sh .build/x86_64-unknown-linux-android28/debug/run-android-tests.sh;
+            sh .build/x86_64-unknown-linux-android28/debug/run-android-tests.sh && exit 0;
             adb logcat -d -b crash | head -150;
             adb logcat -d | grep -E " (F|E) " | grep -iE "swift|fatal|libc|DEBUG" | tail -60;
             exit 1
+      - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
   linux:
     runs-on: ubuntu-latest
@@ -178,7 +230,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: swift --version
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: build-cache
         with:
           path: .build
           key: linux-spm-${{ hashFiles('Package.resolved') }}
@@ -198,7 +251,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: emulators-cache
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('firebase.json') }}
@@ -219,6 +273,16 @@ jobs:
           firebase emulators:exec --config Tests/Emulator/firebase.enterprise.json
           --project demo-firebase-swift --only firestore
           "swift test --skip-build --filter 'FirebaseFirestoreIntegrationTests.(Pipeline|QueryToPipeline|Search|RealtimePipeline)'"
+      - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      - if: github.ref == 'refs/heads/main' && steps.emulators-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: ${{ steps.emulators-cache.outputs.cache-primary-key }}
 
   # The vendored Firestore core's C++ unit tests (GoogleTest), built with
   # upstream's CMake build; see scripts/test-firestore-core.sh.
@@ -230,7 +294,8 @@ jobs:
       - run: >-
           sudo apt-get -o Acquire::Retries=3 update &&
           sudo apt-get -o Acquire::Retries=3 install -y ninja-build ccache libssl-dev zlib1g-dev python3-venv
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: ccache-cache
         with:
           path: .ccache
           key: firestore-core-ccache-${{ github.sha }}
@@ -241,3 +306,8 @@ jobs:
           # Upstream's CMake build uses ccache when it finds it.
           CCACHE_DIR: ${{ github.workspace }}/.ccache
         run: scripts/test-firestore-core.sh
+      - if: github.ref == 'refs/heads/main' && steps.ccache-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ${{ steps.ccache-cache.outputs.cache-primary-key }}
