@@ -76,7 +76,9 @@ struct FCompoundHashAsBeforeTests {
 /// data: the same as computed, and computed again once the data changes.
 struct FCompoundHashRememberedTests {
     private func computed(_ node: FNode) -> FCompoundHash {
-        FCompoundHash.fromNode(node: node, splitStrategy: FCompoundHash.simpleSizeSplitStrategy(for: node))
+        let size = FSnapshotUtilities.estimateSerializedNodeSize(node)
+        return FCompoundHash.byChildren(node, estimatedSize: size, remembering: false)
+            ?? FCompoundHash.fromNode(node: node, splitStrategy: FCompoundHash.simpleSizeSplitStrategy(for: node))
     }
 
     @Test func theSameAsComputedAndFollowingChanges() {

@@ -404,6 +404,40 @@ struct DatabaseIntegrationTests {
 
   /// After a network change the connection checks it's alive with a request
   /// (empty stats) that the server must answer, or it reconnects.
+  /// On reconnecting, a listen sends the hashes of ranges of its cached data
+  /// (ranges ending between children, not where upstream's end), and the
+  /// server sends only what changed: the ranges it hashes the same way.
+  @Test func aReconnectedListenGetsOnlyTheChangedRange() async throws {
+    let writer = try scratchRef(EmulatorApp().database())
+    var items: [String: [String: Any]] = [:]
+    for index in 0 ..< 2000 {
+      items["item\(index)"] = ["name": "item \(index)", "count": index]
+    }
+    try await writer.setValueAndWait(items)
+
+    let database = try EmulatorApp().database()
+    let received = Locked(0)
+    database.transport = counting(database.transport, into: received)
+    let reader = database.reference().child(writer.parent!.key!).child(writer.key!)
+    var values = reader.values().makeAsyncIterator()
+    #expect(try await values.next()?.childrenCount == 2000)
+    let everything = received.withLock { $0 }
+
+    database.goOffline()
+    try await writer.child("item1234/count").setValueAndWait(-1)
+    received.withLock { $0 = 0 }
+    database.goOnline()
+    var snapshot = try #require(try await values.next())
+    while snapshot.childSnapshot(forPath: "item1234/count").value as? Int != -1 {
+      snapshot = try #require(try await values.next())
+    }
+    #expect(snapshot.childrenCount == 2000)
+    #expect(snapshot.childSnapshot(forPath: "item1233/count").value as? Int == 1233)
+    // The changed item's range, not the 2000 items.
+    let afterReconnecting = received.withLock { $0 }
+    #expect(afterReconnecting * 10 < everything, "\(afterReconnecting) bytes, everything was \(everything)")
+  }
+
   @Test func theServerAnswersConnectionChecks() async throws {
     let ref = try scratchRef(EmulatorApp().database())
     try await ref.setValueAndWait(1)
@@ -502,4 +536,45 @@ private func isBoolean(_ value: NSNumber) -> Bool {
   #else
     return String(cString: value.objCType) == "c"
   #endif
+}
+
+/// `transport`, counting the bytes it receives into `received`.
+private func counting<Transport: DatabaseTransport>(_ transport: Transport,
+                                                    into received: Locked<Int>) -> any DatabaseTransport {
+  CountingTransport(inner: transport, received: received)
+}
+
+private struct CountingTransport<Inner: DatabaseTransport>: DatabaseTransport {
+  let inner: Inner
+  let received: Locked<Int>
+
+  func withConnection<Result>(
+    to request: DatabaseTransportRequest,
+    isolation: isolated (any Actor)?,
+    _ body: (Connection) async throws -> sending Result
+  ) async throws -> sending Result {
+    try await inner.withConnection(to: request, isolation: isolation) { connection in
+      try await body(Connection(inner: connection, received: received))
+    }
+  }
+
+  struct Connection: DatabaseTransportConnection {
+    let inner: Inner.Connection
+    let received: Locked<Int>
+
+    var inbound: AsyncMapSequence<Inner.Connection.Inbound, DatabaseFrame> {
+      inner.inbound.map { [received] frame in
+        let count = switch frame.storage {
+        case .buffer(let buffer): buffer.readableBytes
+        case .data(let data): data.count
+        }
+        received.withLock { $0 += count }
+        return frame
+      }
+    }
+
+    func send(_ frame: DatabaseFrame) async throws {
+      try await inner.send(frame)
+    }
+  }
 }

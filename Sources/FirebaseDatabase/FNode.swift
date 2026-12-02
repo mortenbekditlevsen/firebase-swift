@@ -26,6 +26,9 @@ import Synchronization
 private final class NodeExtras: Sendable {
     let priority: NodeBox?
     let hash = Mutex<SHA1Digest?>(nil)
+    /// The size estimate (`FSnapshotUtilities.estimateSerializedNodeSize`),
+    /// or -1 before it's computed.
+    let sizeEstimate = Atomic<Int>(-1)
 
     init(priority: NodeBox?) {
         self.priority = priority
@@ -514,6 +517,18 @@ struct FNode: Equatable, Hashable, Sendable {
             extras?.hash.withLock { $0 = digest }
             return digest
         }
+    }
+
+    /// A children node's size estimate, if it's been computed: cached as the
+    /// data hash is, so after a change only the nodes on its path estimate
+    /// again.
+    var cachedSizeEstimate: Int? {
+        guard let size = extras?.sizeEstimate.load(ordering: .relaxed), size >= 0 else { return nil }
+        return size
+    }
+
+    func cacheSizeEstimate(_ size: Int) {
+        extras?.sizeEstimate.store(size, ordering: .relaxed)
     }
 
     /// ":key:hash" for a child with a non-empty hash.

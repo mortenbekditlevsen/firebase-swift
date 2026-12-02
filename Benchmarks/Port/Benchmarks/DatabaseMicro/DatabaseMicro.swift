@@ -156,6 +156,24 @@ let benchmarks: @Sendable () -> Void = {
     }
   }
 
+  Benchmark("listen hash: compound, ranges between children, computed") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(DatabaseBenchmarking.compoundHashByChildrenCount(of: node))
+    }
+  }
+
+  // A server update to one item, then the next listen's size estimate and
+  // compound hash: only the changed item's range is hashed again. (A random
+  // value: each sample starts the closure again, so a counter in it would
+  // make the same tree, whose hashes are remembered.)
+  Benchmark("listen hash: size and compound, after one item changed") { benchmark in
+    for _ in benchmark.scaledIterations {
+      let value = Int.random(in: 0 ..< 1 << 40)
+      let updated = DatabaseBenchmarking.updating(node, at: "\(firstKey)/score", to: value)
+      blackHole(DatabaseBenchmarking.listenHashes(of: updated))
+    }
+  }
+
   Benchmark("listen hash: size estimate") { benchmark in
     for _ in benchmark.scaledIterations {
       blackHole(DatabaseBenchmarking.estimatedSize(of: node))

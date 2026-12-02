@@ -41,12 +41,18 @@ private func sha1(_ bytes: UnsafeBufferPointer<UInt8>) -> SHA1Digest {
 import Foundation
 
 /// A SHA-1 digest, inline: data hashes are cached in nodes as these.
-struct SHA1Digest: Sendable, Equatable {
+struct SHA1Digest: Sendable, Hashable {
     static func == (lhs: SHA1Digest, rhs: SHA1Digest) -> Bool {
         lhs.bytes == rhs.bytes
     }
 
     fileprivate(set) var bytes: (UInt64, UInt64, UInt32) = (0, 0, 0)
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(bytes.0)
+        hasher.combine(bytes.1)
+        hasher.combine(bytes.2)
+    }
 
     /// In base 64, as data hashes are sent.
     var base64: String {
