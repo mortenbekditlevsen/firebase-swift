@@ -30,7 +30,10 @@ transport had that problem in #14188, #13877 and #13855.
      scenarios need a real database.
 2. Open this folder in Xcode, select the `BackgroundProbe` target, and under
    Signing & Capabilities set your team. Then run it on the phone.
-3. Enter the URL, pick a transport and tap **Start**.
+3. Enter the URL, pick a transport and tap **Start**. Start and Stop each ask
+   for an optional comment: the plan when starting, and anything that
+   happened while recording (a call, a tunnel, a step done differently) when
+   stopping.
 4. Pick a scenario, do what it says, and come back. Each return to the
    foreground is one test, and so is each network change while the app is
    open. Repeat each scenario a few times for each transport,
@@ -61,8 +64,10 @@ line carries:
 - the network (Wi-Fi, cellular, offline);
 - whether Low Power Mode was on;
 - for a test's events, the milliseconds since the test started;
-- the log format's `version` (none before version 2, which added the
-  `testStarted` events, tests on network changes, and every path update).
+- for `started` and `stopped` events, the `comment` entered, if any;
+- the log format's `version`: none before version 2, which added the
+  `testStarted` events, tests on network changes, and every path update.
+  Version 3 added the `stopped` events and the comments.
 
 A test starts with a `testStarted` event, whose detail says what started it:
 `foreground`, `network change` or `Test now`.

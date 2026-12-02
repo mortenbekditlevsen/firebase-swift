@@ -82,14 +82,15 @@ enum ProbeScenario: String, CaseIterable, Identifiable, Codable, Sendable {
 /// One thing that happened, as a line of the log.
 struct ProbeEvent: Codable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable {
-        case started, background, foreground, connected, disconnected
+        case started, stopped, background, foreground, connected, disconnected
         case testStarted, sentNonce, receivedNonce, timedOut, pathChanged, failed
     }
 
     /// The log format. Logs from before versions have none. 2: tests start
     /// with `testStarted` (and also on network changes), every path update is
     /// logged, and disconnects after a network change aren't spurious.
-    static let currentVersion = 2
+    /// 3: `stopped` events, and the comments entered on Start and Stop.
+    static let currentVersion = 3
 
     var version: Int? = currentVersion
     var id = UUID()
@@ -103,6 +104,8 @@ struct ProbeEvent: Codable, Identifiable, Sendable {
     var network: String
     var lowPowerMode: Bool
     var detail: String?
+    /// The comment entered on Start or Stop, if any.
+    var comment: String?
 }
 
 /// Runs the probe: keeps a connection with the chosen transport, and on each
@@ -170,13 +173,14 @@ final class ProbeModel {
 
     // MARK: Running
 
-    /// Connects with the chosen transport and listens.
-    func start() {
-        stop()
+    /// Connects with the chosen transport and listens. `comment` is logged
+    /// with the `started` event.
+    func start(comment: String = "") {
+        disconnect()
         guard let database = makeDatabase() else { return }
         self.database = database
         isRunning = true
-        record(.started, detail: transport.title)
+        record(.started, detail: transport.title, comment: comment)
         let connected = database.reference().child(".info/connected")
         listeners.append(Task { [weak self] in
             do {
@@ -199,7 +203,14 @@ final class ProbeModel {
         })
     }
 
-    func stop() {
+    /// Stops, logging a `stopped` event with `comment`.
+    func stop(comment: String = "") {
+        guard isRunning else { return }
+        record(.stopped, comment: comment)
+        disconnect()
+    }
+
+    private func disconnect() {
         listeners.forEach { $0.cancel() }
         listeners = []
         pending?.timeout.cancel()
@@ -333,16 +344,20 @@ final class ProbeModel {
         Task { await sendNonce(trigger: "network change") }
     }
 
-    private func record(_ kind: ProbeEvent.Kind, since start: ContinuousClock.Instant? = nil, detail: String? = nil) {
+    private func record(
+        _ kind: ProbeEvent.Kind, since start: ContinuousClock.Instant? = nil, detail: String? = nil, comment: String = ""
+    ) {
         var detail = detail
         if !note.isEmpty {
             detail = [detail, note].compactMap { $0 }.joined(separator: " · ")
         }
-        let event = ProbeEvent(
+        var event = ProbeEvent(
             transport: transport, scenario: scenario, kind: kind,
             sinceForeground: start.map { (ContinuousClock.now - $0) / .milliseconds(1) },
             network: network, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, detail: detail
         )
+        let comment = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !comment.isEmpty { event.comment = comment }
         events.append(event)
         signposter.emitEvent("Probe event", "\(kind.rawValue, privacy: .public)")
         Self.append(event, to: logURL)

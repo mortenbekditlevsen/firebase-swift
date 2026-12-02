@@ -35,6 +35,7 @@ struct ProbeApp: App {
 
 struct ContentView: View {
     @Bindable var model: ProbeModel
+    @State private var commenting: CommentSheet.Action?
 
     var body: some View {
         NavigationStack {
@@ -48,7 +49,7 @@ struct ContentView: View {
                         ForEach(ProbeTransport.allCases) { Text($0.title).tag($0) }
                     }
                     Button(model.isRunning ? "Stop" : "Start") {
-                        model.isRunning ? model.stop() : model.start()
+                        commenting = model.isRunning ? .stop : .start
                     }
                 }
 
@@ -97,11 +98,22 @@ struct ContentView: View {
                             Text("\(event.date.formatted(date: .omitted, time: .standard)) · \(event.transport.rawValue) · \(event.network)\(event.detail.map { " · \($0)" } ?? "")")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            if let comment = event.comment {
+                                Text(comment).font(.caption).italic()
+                            }
                         }
                     }
                 }
             }
             .navigationTitle("Background probe")
+            .sheet(item: $commenting) { action in
+                CommentSheet(action: action, context: "\(model.scenario.rawValue) · \(model.transport.title)") { comment in
+                    switch action {
+                    case .start: model.start(comment: comment)
+                    case .stop: model.stop(comment: comment)
+                    }
+                }
+            }
         }
         .task {
             // For a run without tapping (e.g. in the Simulator):
@@ -124,5 +136,66 @@ struct ContentView: View {
         parts.append("\(summary.timeouts) never recovered")
         parts.append("\(summary.spuriousDisconnects) spurious disconnects")
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Asks for an optional comment on Start and Stop, so that what happened
+/// during a run (a call, a tunnel, a forgotten step) ends up in the log.
+struct CommentSheet: View {
+    enum Action: Identifiable {
+        case start, stop
+
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .start: "Start"
+            case .stop: "Stop"
+            }
+        }
+
+        var prompt: String {
+            switch self {
+            case .start: "The plan, the setup, anything to know (optional)"
+            case .stop: "Anything that happened while recording (optional)"
+            }
+        }
+    }
+
+    let action: Action
+    /// The scenario and transport, as a reminder of what the comment is for.
+    let context: String
+    let done: (String) -> Void
+    @State private var comment = ""
+    @FocusState private var focused: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(action.prompt, text: $comment, axis: .vertical)
+                        .lineLimit(3 ... 8)
+                        .focused($focused)
+                } footer: {
+                    Text(context)
+                }
+            }
+            .navigationTitle(action.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action.title) {
+                        done(comment)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .onAppear { focused = true }
     }
 }
