@@ -121,6 +121,32 @@ struct FNodeEncoderTests {
         #expect(throws: EncodingError.self) { try FNodeEncoder(blob).encode(Data()) }
     }
 
+    /// The coding path of the error, as string values.
+    private func failurePath(_ value: some Encodable) -> [String]? {
+        do {
+            _ = try FNodeEncoder(.init()).encode(value)
+            return nil
+        } catch let EncodingError.invalidValue(_, context) {
+            return context.codingPath.map(\.stringValue)
+        } catch {
+            return nil
+        }
+    }
+
+    @Test func errorsSayWhereTheValueIs() {
+        struct Point: Encodable {
+            var x: Double
+        }
+        // While encoding.
+        #expect(failurePath(["a": [Point(x: 1), Point(x: .nan)]]) == ["a", "Index 1", "x"])
+        // While making the node.
+        #expect(failurePath(["a": ["b": ["c.d": 1]]]) == ["a", "b", "c.d"])
+        #expect(failurePath([["a": 1], ["": 2]]) == ["Index 1", ""])
+        #expect(failurePath(["x": ["y": [".sv": "timestamp", "z": "w"]]]) == ["x", "y"])
+        #expect(failurePath(["p": [".priority": ["a": 1], "v": ["b": 2]]]) == ["p"])
+        #expect(failurePath(["v": [".value": ["a": 1]]]) == ["v"])
+    }
+
     @Test func superEncodersAndBigIntegers() throws {
         class Base: Encodable {
             var base = "b"

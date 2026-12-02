@@ -55,7 +55,10 @@ struct FChildren: RandomAccessCollection, Hashable, Sendable, ExpressibleByDicti
     init(sortedChildren children: [FChild]) {
         if children.count <= Self.arrayLimit {
             // Builders append, so the array may have twice the room it needs.
-            storage = .array(children.capacity > children.count ? Array(unsafeUninitializedCapacity: children.count) {
+            // A little spare room (a reserved array, rounded up by malloc)
+            // isn't worth a copy.
+            let roomy = children.capacity > children.count + children.count / 4
+            storage = .array(roomy ? Array(unsafeUninitializedCapacity: children.count) {
                 buffer, count in
                 for (index, child) in children.enumerated() {
                     (buffer.baseAddress! + index).initialize(to: child)
