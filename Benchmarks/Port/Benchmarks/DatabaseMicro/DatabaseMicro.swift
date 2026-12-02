@@ -148,6 +148,14 @@ let benchmarks: @Sendable () -> Void = {
     }
   }
 
+  // As a listen gets it: the same data again (another listen of it, or a
+  // reconnect) reuses the last one.
+  Benchmark("listen hash: compound, same data again") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(DatabaseBenchmarking.listenCompoundHashCount(of: node))
+    }
+  }
+
   Benchmark("listen hash: size estimate") { benchmark in
     for _ in benchmark.scaledIterations {
       blackHole(DatabaseBenchmarking.estimatedSize(of: node))

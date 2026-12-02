@@ -107,8 +107,15 @@ public enum DatabaseBenchmarking {
   /// Bytes a node takes inline (in its parent's children).
   public static var nodeStride: Int { MemoryLayout<FNode>.stride }
 
-  /// A listen's compound hash of the cached data, sent when it's large.
+  /// A listen's compound hash of the cached data, sent when it's large,
+  /// computed (not the remembered one).
   public static func compoundHashCount(of node: Node) -> Int {
+    FCompoundHash.fromNode(node: node.node,
+                           splitStrategy: FCompoundHash.simpleSizeSplitStrategy(for: node.node)).hashes.count
+  }
+
+  /// As a listen gets it: remembered for the same data.
+  public static func listenCompoundHashCount(of node: Node) -> Int {
     FCompoundHash.fromNode(node: node.node).hashes.count
   }
 
