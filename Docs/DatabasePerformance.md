@@ -366,10 +366,26 @@ What's left is mostly what `Encodable` needs: an encoder and a container for
 each nested value, and the tree of encoded values, which super encoders and
 containers filled after they're placed need.
 
+## Parsing, with keys in order
+
+Parsing the micro-benchmark's JSON took 2× as long as JSONSerialization
+alone. Profiled, almost half of it was sorting: the fixture comes from
+`JSONEncoder`, whose keys are in hash order, while the server and the cache
+send them in order, which the scanner checks and then doesn't sort. A new
+micro-benchmark parses the same items with their keys in order (10k items,
+p50):
+
+| | Time | Allocations |
+|---|---:|---:|
+| Keys in order (as the server sends them) | **14 ms** | 121K |
+| Keys in hash order (the fixture) | 26 ms | 121K |
+| JSONSerialization alone | 11 ms | 64K |
+
+With keys in order, parsing is 1.3× JSONSerialization, building the nodes
+included, so it's no longer on the list.
+
 ## Open
 
 - **A changed tree's compound hash is computed whole** (18 ms for 10k
   items): the ranges depend on the whole tree's size.
-- **Parsing builds a tree.** It's 2× JSONSerialization alone, which makes
-  none. Most of the rest is copying and releasing keys and nodes.
 - **The device study** (the background probe, P7) isn't in yet.
