@@ -315,7 +315,8 @@ files directory and use `FirebaseOptions(contentsOfFile:)`.
 
 Build with Swift 6.3 or 6.4 and the C++ library of Visual Studio 2022 (MSVC
 14.4x). Later Visual Studio releases' C++ library requires a newer Clang than
-Swift 6.3 has, and Swift 6.2's Clang is too old for Visual Studio 2022's.
+Swift 6.3 and 6.4 have, and Swift 6.2's Clang is too old for Visual Studio
+2022's.
 
 gRPC and Abseil have paths longer than Windows' default limit, so turn on
 long paths for Git before SwiftPM fetches them:

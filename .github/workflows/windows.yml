@@ -19,8 +19,8 @@ jobs:
       matrix:
         swift: ['6.3', '6.4.3']
     # Not windows-latest: its Visual Studio's C++ library moves ahead of the
-    # Clang in Swift's toolchain (MSVC 14.52 wants Clang 22, Swift 6.3 has
-    # an older one). Visual Studio 2022's no longer changes.
+    # Clang in Swift's toolchain (MSVC 14.52 wants Clang 22, which neither
+    # Swift 6.3 nor 6.4 has). Visual Studio 2022's no longer changes.
     runs-on: windows-2022
     timeout-minutes: 180
     defaults:

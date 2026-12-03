@@ -32,8 +32,7 @@ jobs:
           # Not windows-latest, and Swift 6.3 or later: see windows.yml.
           - os: windows-2022
             swift: '6.3'
-          # 6.4's Clang may be new enough for windows-latest's Visual Studio.
-          - os: windows-latest
+          - os: windows-2022
             swift: '6.4.3'
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
