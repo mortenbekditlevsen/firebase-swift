@@ -160,21 +160,26 @@ bytes per node and +23% for the same tree, for the same speed.
 
 `Benchmarks/run-linux.sh` (a `swift:6.2` container with 8 cores, the emulator
 inside it); `Benchmarks/results/816d2dd3-linux.jsonl` before the changes
-above, `816d2dd3-hashes-writes-linux.jsonl` after:
+above, `816d2dd3-hashes-writes-linux.jsonl` after, and
+`139795f8-20261203-071937-linux.jsonl` with everything since (the casts
+below, the pending writes' index). The Mac column is the same run on the
+host, `139795f8-20261203-082026.jsonl`:
 
-| Scenario | Before (wall / CPU ms) | After (wall / CPU ms) | Peak MB |
-|---|---:|---:|---:|
-| S1 | 76 / 49 | 78 / 52 | 115 |
-| S2 | 177 / 202 | 198 / 213 | 69 |
-| S3 (decode) | 109 / 100 (27) | 119 / 111 (32) | 145 |
-| S4a | 532 / 239 | 524 / 225 | 42 |
-| S4b | 1083 / 1530 | 725 / 1048 | 130 |
-| S5 | 49 / 46 | 48 / 47 | 62 |
-| S6 | 2.9 / 2.7 | 2.7 / 2.8 | 41 |
+| Scenario | Before (wall / CPU ms) | After (wall / CPU ms) | Now (wall / CPU ms) | Peak MB | Mac now (wall / CPU ms) |
+|---|---:|---:|---:|---:|---:|
+| S1 | 76 / 49 | 78 / 52 | 81 / 55 | 122 | 48 / 36 |
+| S2 | 177 / 202 | 198 / 213 | 211 / 227 | 68 | 205 / 255 |
+| S3 (decode) | 109 / 100 (27) | 119 / 111 (32) | 113 / 109 (29) | 116 | 71 / 71 (23) |
+| S4a | 532 / 239 | 524 / 225 | 565 / 208 | 42 | 339 / 117 |
+| S4b | 1083 / 1530 | 725 / 1048 | **447 / 533** | 106 | 283 / 417 |
+| S5 | 49 / 46 | 48 / 47 | 48 / 46 | 64 | 53 / 88 |
+| S6 | 2.9 / 2.7 | 2.7 / 2.8 | 2.8 / 2.7 | 41 | 3.0 / 2.5 |
 
 The emulator shares the container's 8 cores, so wall times aren't comparable
-with the Mac's. CPU times are roughly the Mac's, except S4b's (about twice),
-and peak memory is about twice the Mac's, as glibc's allocator keeps more.
+with the Mac's. Linux takes about 1.5× the Mac's CPU where a scenario
+allocates most (S1, S3; S4a 1.8×), and S4b is now within that, at 1.3×; it
+had been about twice. Peak memory is 1.3 to 2× the Mac's, as glibc's
+allocator keeps more.
 
 ### S4b's CPU on Linux
 
