@@ -160,21 +160,26 @@ bytes per node and +23% for the same tree, for the same speed.
 
 `Benchmarks/run-linux.sh` (a `swift:6.2` container with 8 cores, the emulator
 inside it); `Benchmarks/results/816d2dd3-linux.jsonl` before the changes
-above, `816d2dd3-hashes-writes-linux.jsonl` after:
+above, `816d2dd3-hashes-writes-linux.jsonl` after, and
+`139795f8-20261203-071937-linux.jsonl` with everything since (the casts
+below, the pending writes' index). The Mac column is the same run on the
+host, `139795f8-20261203-082026.jsonl`:
 
-| Scenario | Before (wall / CPU ms) | After (wall / CPU ms) | Peak MB |
-|---|---:|---:|---:|
-| S1 | 76 / 49 | 78 / 52 | 115 |
-| S2 | 177 / 202 | 198 / 213 | 69 |
-| S3 (decode) | 109 / 100 (27) | 119 / 111 (32) | 145 |
-| S4a | 532 / 239 | 524 / 225 | 42 |
-| S4b | 1083 / 1530 | 725 / 1048 | 130 |
-| S5 | 49 / 46 | 48 / 47 | 62 |
-| S6 | 2.9 / 2.7 | 2.7 / 2.8 | 41 |
+| Scenario | Before (wall / CPU ms) | After (wall / CPU ms) | Now (wall / CPU ms) | Peak MB | Mac now (wall / CPU ms) |
+|---|---:|---:|---:|---:|---:|
+| S1 | 76 / 49 | 78 / 52 | 81 / 55 | 122 | 48 / 36 |
+| S2 | 177 / 202 | 198 / 213 | 211 / 227 | 68 | 205 / 255 |
+| S3 (decode) | 109 / 100 (27) | 119 / 111 (32) | 113 / 109 (29) | 116 | 71 / 71 (23) |
+| S4a | 532 / 239 | 524 / 225 | 565 / 208 | 42 | 339 / 117 |
+| S4b | 1083 / 1530 | 725 / 1048 | **447 / 533** | 106 | 283 / 417 |
+| S5 | 49 / 46 | 48 / 47 | 48 / 46 | 64 | 53 / 88 |
+| S6 | 2.9 / 2.7 | 2.7 / 2.8 | 2.8 / 2.7 | 41 | 3.0 / 2.5 |
 
 The emulator shares the container's 8 cores, so wall times aren't comparable
-with the Mac's. CPU times are roughly the Mac's, except S4b's (about twice),
-and peak memory is about twice the Mac's, as glibc's allocator keeps more.
+with the Mac's. Linux takes about 1.5× the Mac's CPU where a scenario
+allocates most (S1, S3; S4a 1.8×), and S4b is now within that, at 1.3×; it
+had been about twice. Peak memory is 1.3 to 2× the Mac's, as glibc's
+allocator keeps more.
 
 ### S4b's CPU on Linux
 
@@ -376,10 +381,60 @@ Micro-benchmarks, 10k items, p50:
 upstream does.) "Before" is the size estimate (3.3 ms) and the compound hash
 (18 ms) computed whole.
 
+## The encoder's allocations
+
+`FNodeEncoder` was 4× faster than `FirebaseDataEncoder` and `nodeFrom`, but
+made more allocations: 59 for each of the micro-benchmark's items.
+
+- **Paths only for errors.** Making the node built a coding path for every
+  child, in case it was invalid. A failure now gathers its path as it's
+  thrown up through the containers (typed throws), and a float's path is
+  built only when it can't be encoded. `FCodingKey` (a `String` and an
+  `Int?`, 25 bytes) didn't fit in an `any CodingKey` and was boxed each time;
+  it's an enum now, which does.
+- **The encoder is its value's slot**, instead of allocating one.
+- **Room reserved:** 8 children for an object (10 took four allocations,
+  growing), 4 elements for an array, the exact count for a dictionary's
+  object and for an array's children.
+- **Children arrays aren't copied for a little spare room.** `FChildren` made
+  an exact-size copy whenever an array had room to spare, which a reserved
+  array usually has, from malloc's rounding. It now copies when more than a
+  quarter is spare (builders that append can have twice the room). Parsing
+  benefits too.
+
+`FNodeEncoderTests` now also checks the paths in errors, from both phases.
+
+Micro-benchmarks, 10k items, p50:
+
+| | Before | Now |
+|---|---:|---:|
+| Encode `[String: BenchItem]` to a node | 55 ms, 590K allocations | **37 ms, 170K** |
+| … `FirebaseDataEncoder` and `nodeFrom` | 278 ms, 441K | 284 ms, 431K |
+| Decode a node to `[String: BenchItem]` | 24 ms, 280K | 24 ms, **250K** |
+| Parse JSON to a node | 30 ms, 131K | 28 ms, **121K** |
+
+What's left is mostly what `Encodable` needs: an encoder and a container for
+each nested value, and the tree of encoded values, which super encoders and
+containers filled after they're placed need.
+
+## Parsing, with keys in order
+
+Parsing the micro-benchmark's JSON took 2× as long as JSONSerialization
+alone. Profiled, almost half of it was sorting: the fixture comes from
+`JSONEncoder`, whose keys are in hash order, while the server and the cache
+send them in order, which the scanner checks and then doesn't sort. A new
+micro-benchmark parses the same items with their keys in order (10k items,
+p50):
+
+| | Time | Allocations |
+|---|---:|---:|
+| Keys in order (as the server sends them) | **14 ms** | 121K |
+| Keys in hash order (the fixture) | 26 ms | 121K |
+| JSONSerialization alone | 11 ms | 64K |
+
+With keys in order, parsing is 1.3× JSONSerialization, building the nodes
+included, so it's no longer on the list.
+
 ## Open
 
-- **The encoder still makes as many allocations as the old path.** It's 4×
-  faster, but its containers are reference boxes.
-- **Parsing builds a tree.** It's 2× JSONSerialization alone, which makes
-  none. Most of the rest is copying and releasing keys and nodes.
 - **The device study** (the background probe, P7) isn't in yet.

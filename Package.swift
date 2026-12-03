@@ -310,6 +310,11 @@ let package = Package(
           swiftSettings: [
             .swiftLanguageMode(SwiftLanguageMode.v5),
             .interoperabilityMode(.Cxx),
+            // So importers don't need the C++ wrapper (an internal import) for
+            // the layout of this module's types, and so not C++ interop
+            // either. PackageDescription has no setting for it; SwiftPM
+            // allows unsafe flags in dependencies by branch, not by version.
+            .unsafeFlags(["-enable-library-evolution"]),
           ]
         ),
 
@@ -366,6 +371,12 @@ let package = Package(
                 .swiftLanguageMode(SwiftLanguageMode.v5),
                 .interoperabilityMode(.Cxx),
             ]
+        ),
+        // Imports FirebaseFirestore without C++ interoperability, as apps can.
+        .testTarget(
+            name: "FirestoreWithoutCxxInteropTests",
+            dependencies: ["FirebaseFirestore"],
+            path: "Tests/FirestoreWithoutCxxInteropTests"
         ),
         // Runs against the Firebase emulators; skipped unless started via
         // `firebase emulators:exec` (see Tests/Emulator/README.md).

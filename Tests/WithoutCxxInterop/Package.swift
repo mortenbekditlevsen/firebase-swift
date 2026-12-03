@@ -14,9 +14,10 @@
 // limitations under the License.
 
 // An app that imports every module except FirebaseFirestore, without Swift's
-// C++ interoperability, as the README promises. CI builds it; it fails if one
-// of the modules makes its importers need C++ (e.g. a C++ module imported
-// from Swift, as leveldb was).
+// C++ interoperability, as the README promises, and without the Firestore
+// trait. CI builds it; it fails if one of the modules makes its importers need
+// C++ (e.g. a C++ module imported from Swift, as leveldb was). The package's
+// FirestoreWithoutCxxInteropTests checks FirebaseFirestore.
 
 import PackageDescription
 
@@ -24,7 +25,7 @@ let package = Package(
     name: "WithoutCxxInterop",
     platforms: [.iOS(.v18), .tvOS(.v18), .macOS(.v15), .macCatalyst(.v18), .watchOS(.v11)],
     dependencies: [
-        // Without the Firestore trait, which is the one module that needs C++.
+        // Without the Firestore trait, so gRPC isn't built again here.
         .package(name: "firebase-swift", path: "../..", traits: []),
     ],
     targets: [

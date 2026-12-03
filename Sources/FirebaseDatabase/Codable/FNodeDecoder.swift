@@ -263,18 +263,24 @@ indirect enum FCodingPath {
     }
 }
 
+/// A key of a path. Small enough to be stored in place in an
+/// `any CodingKey`, which a `String` and an `Int?` aren't.
 struct FCodingKey: CodingKey {
-    let stringValue: String
-    let intValue: Int?
+    private enum Storage {
+        case string(String)
+        /// An array's element: "Index 3", as in Foundation's coders.
+        case index(Int)
+        case int(Int)
+    }
+
+    private let storage: Storage
 
     init(_ string: String) {
-        stringValue = string
-        intValue = nil
+        storage = .string(string)
     }
 
     init(index: Int) {
-        stringValue = "Index \(index)"
-        intValue = index
+        storage = .index(index)
     }
 
     init?(stringValue: String) {
@@ -282,8 +288,22 @@ struct FCodingKey: CodingKey {
     }
 
     init?(intValue: Int) {
-        stringValue = "\(intValue)"
-        self.intValue = intValue
+        storage = .int(intValue)
+    }
+
+    var stringValue: String {
+        switch storage {
+        case .string(let string): string
+        case .index(let index): "Index \(index)"
+        case .int(let int): "\(int)"
+        }
+    }
+
+    var intValue: Int? {
+        switch storage {
+        case .string: nil
+        case .index(let int), .int(let int): int
+        }
     }
 
     static let `super` = FCodingKey("super")

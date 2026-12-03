@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+internal import FirebaseFirestoreInternalWrapper
 import Foundation
 
 typealias CppAggregateKind = firebase.firestore.swift_bridge.AggregateKind
