@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mortenbekditlevsen/firebase-swift/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/mortenbekditlevsen/firebase-swift/actions/workflows/ci.yml)
 [![Pinboard](https://github.com/mortenbekditlevsen/firebase-swift/actions/workflows/pinboard.yml/badge.svg?branch=main&event=push)](https://github.com/mortenbekditlevsen/firebase-swift/actions/workflows/pinboard.yml)
-[![Swift 6.2 | 6.3](https://img.shields.io/badge/Swift-6.2%20%7C%206.3-F05138?logo=swift&logoColor=white)](#platforms)
+[![Swift 6.2 | 6.3 | 6.4](https://img.shields.io/badge/Swift-6.2%20%7C%206.3%20%7C%206.4-F05138?logo=swift&logoColor=white)](#platforms)
 [![Platforms: iOS | macOS | tvOS | watchOS | Mac Catalyst | Linux | Android | Windows](https://img.shields.io/badge/Platforms-iOS%20%7C%20macOS%20%7C%20tvOS%20%7C%20watchOS%20%7C%20Mac%20Catalyst%20%7C%20Linux%20%7C%20Android%20%7C%20Windows-blue)](#platforms)
 
 A Swift port of the [Firebase Apple SDK](https://github.com/firebase/firebase-ios-sdk)
@@ -35,9 +35,9 @@ Analytics, Messaging, Remote Config and the other SDKs aren't ported.
 | macOS | 15 | build, unit and emulator tests |
 | iOS | 18 | build, Simulator tests (phone auth, multi-factor, keychain) |
 | tvOS, Mac Catalyst, watchOS | 18, 18, 11 | build |
-| Linux | Swift 6.2 | build, unit and emulator tests |
+| Linux | Swift 6.2 | build, unit and emulator tests, with Swift 6.2 and 6.4 |
 | Android | Swift 6.3 SDK for Android, API 28 | build, unit tests on an emulator |
-| Windows | Swift 6.3, Visual Studio 2022 | build, unit and emulator tests ([notes](#windows)) |
+| Windows | Swift 6.3, Visual Studio 2022 | build, unit and emulator tests, with Swift 6.3 and 6.4 ([notes](#windows)) |
 
 The Apple minimums are the first releases with
 the Synchronization module's `Mutex`, which the SDKs use for their state.
@@ -310,9 +310,12 @@ files directory and use `FirebaseOptions(contentsOfFile:)`.
 
 ## Windows
 
-Build with Swift 6.3 and the C++ library of Visual Studio 2022 (MSVC 14.4x).
-Later Visual Studio releases' C++ library requires a newer Clang than Swift
-6.3 has, and Swift 6.2's Clang is too old for Visual Studio 2022's.
+Build with Swift 6.3 or 6.4 and the C++ library of Visual Studio 2022 (MSVC
+14.4x). Later Visual Studio releases' C++ library requires a newer Clang than
+Swift 6.3 and 6.4 have, and Swift 6.2's Clang is too old for Visual Studio
+2022's. With Swift 6.4, pass `--build-system native` to `swift build`, `swift
+test` and `swift run`: 6.4's default build system fails on Windows for packages
+with resources (abseil's and this package's privacy manifests).
 
 gRPC and Abseil have paths longer than Windows' default limit, so turn on
 long paths for Git before SwiftPM fetches them:
