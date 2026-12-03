@@ -100,8 +100,12 @@ struct FRangeMerge {
                 action(key)
             }
 
-            // Add priority last, so the node is not empty when applying
-            if !updates.getPriority().isEmpty || !node.getPriority().isEmpty {
+            // Add priority last, so the node is not empty when applying.
+            // A priority after every key is in no range: the hash leaves it
+            // out (enumerateChildrenAndPriority), and so does the server's
+            // update, so the node keeps its own unless the update has one.
+            if !updates.getPriority().isEmpty
+                || (!node.getPriority().isEmpty && Self.hasKeyAfterPriority(newNode)) {
                 action(".priority")
             }
             return newNode
@@ -112,6 +116,11 @@ struct FRangeMerge {
                    "Invalid range for update")
             return node
         }
+    }
+
+    private static func hasKeyAfterPriority(_ node: FNode) -> Bool {
+        guard case .children(let children) = node.type, let last = children.last else { return false }
+        return FUtilities.compareKey(last.key.key, ".priority") == .orderedDescending
     }
 
     var debugDescription: String {

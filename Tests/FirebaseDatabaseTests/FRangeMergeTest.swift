@@ -296,6 +296,21 @@ class FRangeMergeTest: XCTestCase {
     XCTAssertEqual(actual, expected)
   }
 
+  func testPriorityAfterEveryKeyIsKeptWhenTheUpdateHasNone() {
+    // Keys sorting before ".priority" (as push IDs): the priority is in no
+    // range, as the compound hash and the server's updates leave it out.
+    let node = NODE(["-a": "a-value", "-b": "b-value", ".priority": "prio"])
+
+    let merge = FRangeMerge(start: PATH("-a"), end: nil, updates: NODE(["-b": "new-b"]))
+
+    let expected = NODE(["-a": "a-value", "-b": "new-b", ".priority": "prio"])
+    XCTAssertEqual(merge.applyToNode(node), expected)
+    // One in the update still applies.
+    let withPriority = FRangeMerge(start: PATH("-a"), end: nil, updates: NODE(["-b": "new-b", ".priority": "new"]))
+    XCTAssertEqual(withPriority.applyToNode(node),
+                   NODE(["-a": "a-value", "-b": "new-b", ".priority": "new"]))
+  }
+
   func testPriorityIsIncludedInOpenStart() {
     let node = NODE(["foo": ["bar": "bar-value"] as [String: Any]])
 

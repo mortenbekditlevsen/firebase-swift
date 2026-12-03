@@ -353,9 +353,16 @@ where they've grown past a length, so a change moves every end after it.
 A range that ends between children has the bytes upstream's builder makes
 when it ends one there: `FCompoundHashRangesTests` compares them for random
 trees, and checks that a change touches one range. Against the emulator,
-`aReconnectedListenGetsOnlyTheChangedRange` changes one of 2000 items while a
-listener is offline: on reconnecting, it receives 7.6 KB, against 87 KB for
-all of it.
+`aReconnectedListenGetsOnlyTheChangedRange` changes two of 2000 items while a
+listener is offline: on reconnecting, it receives 9.3 KB (7.6 KB for one),
+against 87 KB for all of it.
+
+A node's priority goes before the first key that sorts after `.priority`;
+when none does (push IDs start with "-"), the hash leaves it out, as
+upstream's does, and so do the server's updates. Applying the update for the
+last range deleted it, with upstream's ranges too: now a priority in no range
+is kept. The emulator test also runs with a priority, before and after every
+key; one of the items it changes is the last.
 
 Micro-benchmarks, 10k items, p50:
 
@@ -371,10 +378,6 @@ upstream does.) "Before" is the size estimate (3.3 ms) and the compound hash
 
 ## Open
 
-- **A root priority after every key isn't hashed:** when no key sorts after
-  `.priority`, upstream's `enumerateChildrenAndPriority`, and so the compound
-  hash, leaves the priority out. The ranges keep that, to match; whether the
-  server agrees is untested.
 - **The encoder still makes as many allocations as the old path.** It's 4×
   faster, but its containers are reference boxes.
 - **Parsing builds a tree.** It's 2× JSONSerialization alone, which makes

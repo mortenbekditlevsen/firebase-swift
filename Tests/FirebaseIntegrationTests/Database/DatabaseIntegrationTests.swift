@@ -407,11 +407,18 @@ struct DatabaseIntegrationTests {
   /// On reconnecting, a listen sends the hashes of ranges of its cached data
   /// (ranges ending between children, not where upstream's end), and the
   /// server sends only what changed: the ranges it hashes the same way.
-  @Test func aReconnectedListenGetsOnlyTheChangedRange() async throws {
+  /// Keys with or without a priority on the node: "item" keys sort after
+  /// ".priority", so it's hashed before them; "-K" keys (as push IDs) sort
+  /// before it, and then the hash leaves it out, as upstream's does.
+  @Test(arguments: [("item", false), ("item", true), ("-K", true)])
+  func aReconnectedListenGetsOnlyTheChangedRange(prefix: String, withPriority: Bool) async throws {
     let writer = try scratchRef(EmulatorApp().database())
-    var items: [String: [String: Any]] = [:]
+    var items: [String: Any] = [:]
     for index in 0 ..< 2000 {
-      items["item\(index)"] = ["name": "item \(index)", "count": index]
+      items["\(prefix)\(index)"] = ["name": "item \(index)", "count": index]
+    }
+    if withPriority {
+      items[".priority"] = "p"
     }
     try await writer.setValueAndWait(items)
 
@@ -420,22 +427,28 @@ struct DatabaseIntegrationTests {
     database.transport = counting(database.transport, into: received)
     let reader = database.reference().child(writer.parent!.key!).child(writer.key!)
     var values = reader.values().makeAsyncIterator()
-    #expect(try await values.next()?.childrenCount == 2000)
+    let first = try #require(try await values.next())
+    #expect(first.childrenCount == 2000)
+    #expect(first.priority as? String == (withPriority ? "p" : nil))
     let everything = received.withLock { $0 }
 
     database.goOffline()
-    try await writer.child("item1234/count").setValueAndWait(-1)
+    try await writer.child("\(prefix)1234/count").setValueAndWait(-1)
+    // The last key: its range is the one the priority would be in.
+    try await writer.child("\(prefix)999/count").setValueAndWait(-1)
     received.withLock { $0 = 0 }
     database.goOnline()
     var snapshot = try #require(try await values.next())
-    while snapshot.childSnapshot(forPath: "item1234/count").value as? Int != -1 {
+    while snapshot.childSnapshot(forPath: "\(prefix)1234/count").value as? Int != -1
+      || snapshot.childSnapshot(forPath: "\(prefix)999/count").value as? Int != -1 {
       snapshot = try #require(try await values.next())
     }
     #expect(snapshot.childrenCount == 2000)
-    #expect(snapshot.childSnapshot(forPath: "item1233/count").value as? Int == 1233)
-    // The changed item's range, not the 2000 items.
+    #expect(snapshot.childSnapshot(forPath: "\(prefix)1233/count").value as? Int == 1233)
+    #expect(snapshot.priority as? String == (withPriority ? "p" : nil))
+    // The changed items' ranges, not the 2000 items.
     let afterReconnecting = received.withLock { $0 }
-    #expect(afterReconnecting * 10 < everything, "\(afterReconnecting) bytes, everything was \(everything)")
+    #expect(afterReconnecting * 5 < everything, "\(afterReconnecting) bytes, everything was \(everything)")
   }
 
   @Test func theServerAnswersConnectionChecks() async throws {
