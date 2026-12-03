@@ -25,8 +25,16 @@ jobs:
           - os: macos-26
           - os: ubuntu-latest
             container: swift:6.2
-          # Not windows-latest, and Swift 6.3: see windows.yml.
+            swift: '6.2'
+          - os: ubuntu-latest
+            container: swift:6.4
+            swift: '6.4'
+          # Not windows-latest, and Swift 6.3 or later: see windows.yml.
           - os: windows-2022
+            swift: '6.3'
+          # 6.4's Clang may be new enough for windows-latest's Visual Studio.
+          - os: windows-latest
+            swift: '6.4.3'
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     defaults:
@@ -42,8 +50,8 @@ jobs:
       - if: runner.os == 'Windows'
         uses: compnerd/gha-setup-swift@v0.5.1
         with:
-          swift-version: swift-6.3-release
-          swift-build: 6.3-RELEASE
+          swift-version: swift-${{ matrix.swift }}-release
+          swift-build: ${{ matrix.swift }}-RELEASE
       - run: swift --version
       - name: Install GTK 4
         if: runner.os == 'Linux'
@@ -67,8 +75,8 @@ jobs:
           path: |
             Examples/Pinboard/.build/*
             !Examples/Pinboard/.build/checkouts
-          key: pinboard-${{ runner.os }}-spm-${{ hashFiles('Examples/Pinboard/Package.resolved', 'Package.resolved') }}
-          restore-keys: pinboard-${{ runner.os }}-spm-
+          key: pinboard-${{ matrix.os }}-${{ matrix.swift }}-spm-${{ hashFiles('Examples/Pinboard/Package.resolved', 'Package.resolved') }}
+          restore-keys: pinboard-${{ matrix.os }}-${{ matrix.swift }}-spm-
       # The products rather than everything: on Linux, a plain `swift build`
       # also builds SwiftCrossUI's WinUI backend, which needs Windows.
       - name: Build

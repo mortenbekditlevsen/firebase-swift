@@ -14,6 +14,10 @@ concurrency:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        swift: ['6.3', '6.4.3']
     # Not windows-latest: its Visual Studio's C++ library moves ahead of the
     # Clang in Swift's toolchain (MSVC 14.52 wants Clang 22, Swift 6.3 has
     # an older one). Visual Studio 2022's no longer changes.
@@ -26,12 +30,12 @@ jobs:
       # gRPC and abseil have paths longer than Windows' default limit.
       - run: git config --global core.longpaths true
       - uses: actions/checkout@v5
-      # 6.3: the runner's MSVC standard library needs Clang 20 or newer,
-      # which 6.2's isn't.
+      # 6.3 and later: the runner's MSVC standard library needs Clang 20 or
+      # newer, which 6.2's isn't.
       - uses: compnerd/gha-setup-swift@v0.5.1
         with:
-          swift-version: swift-6.3-release
-          swift-build: 6.3-RELEASE
+          swift-version: swift-${{ matrix.swift }}-release
+          swift-build: ${{ matrix.swift }}-RELEASE
       - run: swift --version
 
       # Targets rather than products: on Windows and Linux, building a product
