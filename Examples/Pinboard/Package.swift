@@ -36,10 +36,7 @@ let package = Package(
                 .product(name: "FirebaseFirestore", package: "firebase-swift"),
                 .product(name: "FirebaseFunctions", package: "firebase-swift"),
                 .product(name: "FirebaseStorage", package: "firebase-swift"),
-            ],
-            // FirebaseFirestore wraps upstream's C++ core, so its importers need
-            // C++ interoperability (the other modules don't).
-            swiftSettings: [.interoperabilityMode(.Cxx)]
+            ]
         ),
         // The app.
         .executableTarget(
@@ -48,8 +45,7 @@ let package = Package(
                 "PinboardKit",
                 .product(name: "SwiftCrossUI", package: "swift-cross-ui"),
                 .product(name: "DefaultBackend", package: "swift-cross-ui"),
-            ],
-            swiftSettings: [.interoperabilityMode(.Cxx)]
+            ]
         ),
         // Pinboard's flow without a window, as a check (README.md).
         .executableTarget(
@@ -57,8 +53,7 @@ let package = Package(
             dependencies: [
                 "PinboardKit",
                 .product(name: "FirebaseAuth", package: "firebase-swift"),
-            ],
-            swiftSettings: [.interoperabilityMode(.Cxx)]
+            ]
         ),
     ]
 )
