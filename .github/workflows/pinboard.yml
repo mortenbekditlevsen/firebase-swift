@@ -36,6 +36,9 @@ jobs:
             swift: '6.4.3'
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
+    # On Windows, SwiftPM's previous build system: see windows.yml.
+    env:
+      SWIFT_BUILD_FLAGS: ${{ startsWith(matrix.os, 'windows') && '--build-system native' || '' }}
     defaults:
       run:
         shell: bash
@@ -80,8 +83,8 @@ jobs:
       # also builds SwiftCrossUI's WinUI backend, which needs Windows.
       - name: Build
         run: |
-          swift build --product Pinboard
-          swift build --product pinboard-check
+          swift build $SWIFT_BUILD_FLAGS --product Pinboard
+          swift build $SWIFT_BUILD_FLAGS --product pinboard-check
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -103,7 +106,7 @@ jobs:
         timeout-minutes: 15
         env:
           PINBOARD_EMULATORS: 1
-        run: firebase emulators:exec "swift run --skip-build pinboard-check"
+        run: firebase emulators:exec "swift run --skip-build ${{ env.SWIFT_BUILD_FLAGS }} pinboard-check"
       - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:

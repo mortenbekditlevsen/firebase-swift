@@ -23,6 +23,11 @@ jobs:
     # Swift 6.3 nor 6.4 has). Visual Studio 2022's no longer changes.
     runs-on: windows-2022
     timeout-minutes: 180
+    # SwiftPM's previous build system (6.3's default): 6.4's, swift-build,
+    # updates a resource bundle's date with `copy /b <bundle> +,,`, which
+    # fails for the bundle's directory ("Access is denied").
+    env:
+      SWIFT_BUILD_FLAGS: --build-system native
     defaults:
       run:
         shell: bash
@@ -44,31 +49,31 @@ jobs:
       - name: FirebaseCore
         id: core
         continue-on-error: true
-        run: swift build --disable-default-traits --target FirebaseCore
+        run: swift build $SWIFT_BUILD_FLAGS --disable-default-traits --target FirebaseCore
       - name: FirebaseAuth
         id: auth
         continue-on-error: true
-        run: swift build --disable-default-traits --target FirebaseAuth
+        run: swift build $SWIFT_BUILD_FLAGS --disable-default-traits --target FirebaseAuth
       - name: FirebaseAppCheck
         id: appcheck
         continue-on-error: true
-        run: swift build --disable-default-traits --target FirebaseAppCheck
+        run: swift build $SWIFT_BUILD_FLAGS --disable-default-traits --target FirebaseAppCheck
       - name: FirebaseFunctions
         id: functions
         continue-on-error: true
-        run: swift build --disable-default-traits --target FirebaseFunctions
+        run: swift build $SWIFT_BUILD_FLAGS --disable-default-traits --target FirebaseFunctions
       - name: FirebaseStorage
         id: storage
         continue-on-error: true
-        run: swift build --disable-default-traits --target FirebaseStorage
+        run: swift build $SWIFT_BUILD_FLAGS --disable-default-traits --target FirebaseStorage
       - name: FirebaseDatabase
         id: database
         continue-on-error: true
-        run: swift build --disable-default-traits --target FirebaseDatabase
+        run: swift build $SWIFT_BUILD_FLAGS --disable-default-traits --target FirebaseDatabase
       - name: FirebaseFirestore
         id: firestore
         continue-on-error: true
-        run: swift build --target FirebaseFirestore
+        run: swift build $SWIFT_BUILD_FLAGS --target FirebaseFirestore
 
       # Everything, gRPC's C++ included: building a target compiles only what
       # its modules need.
@@ -79,7 +84,7 @@ jobs:
         if: steps.firestore.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 75
-        run: swift build --build-tests
+        run: swift build $SWIFT_BUILD_FLAGS --build-tests
 
       # Each test target on its own, so one that crashes doesn't hide the
       # others. The rows go into the summary.
@@ -93,7 +98,7 @@ jobs:
           for target in FirebaseCoreTests FirebaseSharedTests FirebaseAuthTests FirebaseAppCheckTests \
               FirebaseFunctionsTests FirebaseStorageTests FirebaseDatabaseTests FirebaseFirestoreTests; do
             echo "::group::$target"
-            if swift test --skip-build --filter "^$target\."; then
+            if swift test $SWIFT_BUILD_FLAGS --skip-build --filter "^$target\."; then
               result=success
             else
               result=failure
