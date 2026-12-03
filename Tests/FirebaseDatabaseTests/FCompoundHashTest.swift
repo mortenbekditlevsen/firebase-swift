@@ -133,11 +133,19 @@ class FCompoundHashTest: XCTestCase {
         }
         let node1M = NODE(dict);
 
-        let hash10k = FCompoundHash.fromNode(node: node10k)
-        let hash100k = FCompoundHash.fromNode(node: node100k)
-        let hash1M = FCompoundHash.fromNode(node: node1M)
-        XCTAssertEqual(Double(hash10k.hashes.count), 15, accuracy: 3)
-        XCTAssertEqual(Double(hash100k.hashes.count), 50, accuracy: 5)
-        XCTAssertEqual(Double(hash1M.hashes.count), 150, accuracy: 10)
+        // Upstream's split.
+        func split(_ node: FNode) -> FCompoundHash {
+            FCompoundHash.fromNode(node: node, splitStrategy: FCompoundHash.simpleSizeSplitStrategy(for: node))
+        }
+        XCTAssertEqual(Double(split(node10k).hashes.count), 15, accuracy: 3)
+        XCTAssertEqual(Double(split(node100k).hashes.count), 50, accuracy: 5)
+        XCTAssertEqual(Double(split(node1M).hashes.count), 150, accuracy: 10)
+
+        // A listen's, ending ranges between children chosen by their keys:
+        // within a factor of 2 of upstream's.
+        for (node, upstream) in [(node10k, 15.0), (node100k, 50), (node1M, 150)] {
+            let count = Double(FCompoundHash.fromNode(node: node).hashes.count)
+            XCTAssert(count >= upstream / 2 && count <= upstream * 2, "\(count) hashes, upstream \(upstream)")
+        }
     }
 }

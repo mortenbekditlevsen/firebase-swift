@@ -213,55 +213,166 @@ struct FCompoundHash {
         if let hash = recent.withLock({ $0.first { $0.digest == digest }?.hash }) {
             return hash
         }
-        let size = estimatedSize(of: node, digest: digest)
-        let hash = FCompoundHash.fromNode(node: node, splitStrategy: simpleSizeSplitStrategy(estimatedSize: size))
-        remember(digest) { $0.hash = hash }
+        let size = FSnapshotUtilities.estimateSerializedNodeSize(node)
+        let hash = byChildren(node, estimatedSize: size)
+            ?? FCompoundHash.fromNode(node: node, splitStrategy: simpleSizeSplitStrategy(estimatedSize: size))
+        remember(digest, hash)
         return hash
     }
 
+    // MARK: Ranges between children
+
+    /// The compound hash with ranges that end between the node's children,
+    /// each remembered by what's in it, so that after a change only the
+    /// changed children's range is hashed again. Nil for a node with too few
+    /// children for that (fewer than the ranges upstream's split would make),
+    /// which gets upstream's ranges.
+    ///
+    /// The client chooses where ranges end (the server hashes its data
+    /// between the same posts), and upstream's ranges end where they've grown
+    /// past a length: a change moves every end after it. These end after a
+    /// child whose key's hash has its low bits set, about one in `perRange`,
+    /// so a change only touches its own range. A range ending between
+    /// children has the bytes it would have in upstream's builder, ended
+    /// there.
+    static func byChildren(_ node: FNode, estimatedSize: Int, remembering: Bool = true) -> FCompoundHash? {
+        guard case .children(let children) = node.type else { return nil }
+        let rangeCount = estimatedSize / splitThreshold(estimatedSize: estimatedSize)
+        guard rangeCount >= 2, children.count >= rangeCount else { return nil }
+        // A power of two, so that small changes to the size or the number of
+        // children don't move every end: between `rangeCount` ranges and
+        // twice that. (Upstream's come out about 1.5 times it, as a range's
+        // bytes are longer than the estimate.)
+        let perRange = 1 << Int(log2(Double(children.count) / Double(rangeCount)))
+        // The longest a range gets, should many keys in a row not end one.
+        let longest = 8 * perRange
+
+        // The children, the priority in its place (as processNode, which
+        // like upstream leaves it out when no key sorts after it), in ranges.
+        var ranges: [[(key: String, node: FNode)]] = []
+        var range: [(key: String, node: FNode)] = []
+        func add(_ key: String, _ child: FNode, last: Bool) {
+            range.append((key, child))
+            let ends = last || range.count >= longest
+                || (key != kPayloadPriority && keyHash(key) % UInt64(perRange) == UInt64(perRange - 1))
+            if ends {
+                ranges.append(range)
+                range = []
+            }
+        }
+        let priority = node.getPriority()
+        var passedPriorityKey = priority.isEmpty
+        for (index, (key, child)) in children.enumerated() {
+            if !passedPriorityKey && FUtilities.compareKey(key.key, kPayloadPriority) == .orderedDescending {
+                passedPriorityKey = true
+                add(kPayloadPriority, priority, last: false)
+            }
+            add(key.key, child, last: index == children.count - 1)
+        }
+
+        // What's in each range, as a digest: the keys, and the children's
+        // data hashes (cached in the nodes) or leaves.
+        var bytes: [UInt8] = []
+        let contents = ranges.map { range in
+            bytes.removeAll(keepingCapacity: true)
+            for (key, child) in range {
+                bytes.append(contentsOf: key.utf8)
+                bytes.append(0)
+                if case .children = child.type, let digest = child.dataHashDigest() {
+                    withUnsafeBytes(of: digest.bytes) { bytes.append(contentsOf: $0.prefix(20)) }
+                } else {
+                    appendLeaf(child, to: &bytes)
+                }
+                bytes.append(0)
+            }
+            return FStringUtilities.sha1(bytes)
+        }
+        var known = remembering ? recentRanges.withLock { recent in contents.map { recent.ranges[$0] } }
+            : Array(repeating: nil, count: contents.count)
+        var new: [(SHA1Digest, HashedRange)] = []
+        for (index, range) in ranges.enumerated() where known[index] == nil {
+            let builder = FCompoundHashBuilder(splitStrategy: { _ in false })
+            for (key, child) in range {
+                processChild(key, child, builder: builder)
+            }
+            builder.finishHashing()
+            let hashed = HashedRange(post: builder.currentPaths[0], hash: builder.currentHashes[0])
+            known[index] = hashed
+            new.append((contents[index], hashed))
+        }
+        if remembering, !new.isEmpty {
+            recentRanges.withLock { $0.add(new) }
+        }
+        return FCompoundHash(posts: known.map { $0!.post }, hashes: known.map { $0!.hash } + [""])
+    }
+
+    private struct HashedRange {
+        let post: FPath
+        let hash: String
+    }
+
+    /// The last ranges hashed, by what's in them.
+    private static let recentRanges = Mutex(RecentRanges())
+    private static let recentRangesLimit = 4096
+
+    private struct RecentRanges {
+        var ranges: [SHA1Digest: HashedRange] = [:]
+        /// Oldest first.
+        var order: [SHA1Digest] = []
+
+        mutating func add(_ new: [(SHA1Digest, HashedRange)]) {
+            for (contents, range) in new where ranges.updateValue(range, forKey: contents) == nil {
+                order.append(contents)
+            }
+            if order.count > recentRangesLimit {
+                // The older half, at once.
+                let dropped = order.count - recentRangesLimit / 2
+                for contents in order.prefix(dropped) {
+                    ranges[contents] = nil
+                }
+                order.removeFirst(dropped)
+            }
+        }
+    }
+
+    /// FNV-1a of the key's UTF-8, which, unlike `hashValue`, is the same in
+    /// every process.
+    private static func keyHash(_ key: String) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in key.utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3
+        }
+        // FNV's low bits barely change for short keys: mixed as SplitMix64
+        // finishes.
+        hash = (hash ^ (hash >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        hash = (hash ^ (hash >> 27)) &* 0x94d0_49bb_1331_11eb
+        return hash ^ (hash >> 31)
+    }
+
     /// The node's estimated serialized size, which decides whether a listen
-    /// sends the compound hash. Remembered for the last few nodes.
+    /// sends the compound hash (cached in the nodes).
     static func estimatedSize(of node: FNode) -> Int {
-        guard let digest = node.dataHashDigest() else {
-            return FSnapshotUtilities.estimateSerializedNodeSize(node)
-        }
-        return estimatedSize(of: node, digest: digest)
+        FSnapshotUtilities.estimateSerializedNodeSize(node)
     }
 
-    private static func estimatedSize(of node: FNode, digest: SHA1Digest) -> Int {
-        if let size = recent.withLock({ $0.first { $0.digest == digest }?.estimatedSize }) {
-            return size
-        }
-        let size = FSnapshotUtilities.estimateSerializedNodeSize(node)
-        remember(digest) { $0.estimatedSize = size }
-        return size
-    }
-
-    /// The size estimates and compound hashes of the last few nodes, by their
-    /// data hash: a listen sends both hashes of its cached data (the data hash
-    /// is cached in the nodes), again for each listen of the same data and for
-    /// every listen on a reconnect. Each costs a walk of the whole tree (18 ms
-    /// and 3 ms for 10k children).
+    /// The compound hashes of the last few nodes, by their data hash: a listen
+    /// sends both hashes of its cached data (the data hash is cached in the
+    /// nodes), again for each listen of the same data and for every listen on
+    /// a reconnect.
     private static let recent = Mutex<[Recent]>([])
     private static let recentLimit = 8
 
     private struct Recent {
         let digest: SHA1Digest
-        var estimatedSize: Int?
-        var hash: FCompoundHash?
+        let hash: FCompoundHash
     }
 
-    private static func remember(_ digest: SHA1Digest, _ update: (inout Recent) -> Void) {
+    private static func remember(_ digest: SHA1Digest, _ hash: FCompoundHash) {
         recent.withLock { recent in
-            if let index = recent.firstIndex(where: { $0.digest == digest }) {
-                update(&recent[index])
-            } else {
-                var entry = Recent(digest: digest)
-                update(&entry)
-                recent.append(entry)
-                if recent.count > recentLimit {
-                    recent.removeFirst()
-                }
+            guard !recent.contains(where: { $0.digest == digest }) else { return }
+            recent.append(Recent(digest: digest, hash: hash))
+            if recent.count > recentLimit {
+                recent.removeFirst()
             }
         }
     }
@@ -366,6 +477,10 @@ struct FCompoundHash {
         simpleSizeSplitStrategy(estimatedSize: FSnapshotUtilities.estimateSerializedNodeSize(node))
     }
 
+    private static func splitThreshold(estimatedSize: Int) -> Int {
+        max(512, Int(sqrt(Double(estimatedSize * 100))))
+    }
+
     static func simpleSizeSplitStrategy(estimatedSize: Int) -> FCompoundHashSplitStrategy {
 
         // Splits for
@@ -374,7 +489,7 @@ struct FCompoundHash {
         // 100k -> 3.2k (32 parts)
         // 500k -> 7k (71 parts)
         // 5M -> 23k (228 parts)
-        let splitThreshold = max(512, Int(sqrt(Double(estimatedSize * 100))))
+        let splitThreshold = splitThreshold(estimatedSize: estimatedSize)
 
         return { builder in
           // Never split on priorities

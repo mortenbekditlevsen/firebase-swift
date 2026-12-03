@@ -119,6 +119,19 @@ public enum DatabaseBenchmarking {
     FCompoundHash.fromNode(node: node.node).hashes.count
   }
 
+  /// A listen's compound hash with ranges between children, computed (none
+  /// remembered).
+  public static func compoundHashByChildrenCount(of node: Node) -> Int {
+    FCompoundHash.byChildren(node.node, estimatedSize: FSnapshotUtilities.estimateSerializedNodeSize(node.node),
+                             remembering: false)?.hashes.count ?? 0
+  }
+
+  /// What a listen hashes of its cached data: the size estimate, then the
+  /// compound hash (both remembered for the same data).
+  public static func listenHashes(of node: Node) -> Int {
+    FCompoundHash.estimatedSize(of: node.node) + FCompoundHash.fromNode(node: node.node).hashes.count
+  }
+
   /// The size estimate that decides whether a listen sends the compound hash.
   public static func estimatedSize(of node: Node) -> Int {
     FSnapshotUtilities.estimateSerializedNodeSize(node.node)

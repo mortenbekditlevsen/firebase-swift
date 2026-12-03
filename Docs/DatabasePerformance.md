@@ -336,6 +336,51 @@ Micro-benchmarks, 10k items, p50:
 | Compound hash, the same data again | 30 ms | **42 ns** |
 | Size estimate, computed | 4.2 ms | **3.3 ms** |
 
+### After a change
+
+The two above help only for the same data. After any change, the compound
+hash was computed whole, and the size estimate too: upstream's ranges end
+where they've grown past a length, so a change moves every end after it.
+
+- **Ranges end between children.** The client chooses where ranges end; the
+  server hashes its data between the same posts. For a node with at least as
+  many children as upstream's split would make ranges, ranges now end after a
+  child whose key's hash (FNV-1a, mixed) has its low bits set: about one in
+  a power of two of children, for between upstream's estimate of ranges and
+  twice that. A change only touches its own range. A few big children still
+  get upstream's ranges.
+- **Ranges remembered by what's in them:** the keys and the children's data
+  hashes, which the nodes cache. After a change only the changed range is
+  hashed again; the last 4096 ranges are kept.
+- **Size estimates are cached in the nodes,** as data hashes are, so after a
+  change only the nodes on its path are estimated again.
+
+A range that ends between children has the bytes upstream's builder makes
+when it ends one there: `FCompoundHashRangesTests` compares them for random
+trees, and checks that a change touches one range. Against the emulator,
+`aReconnectedListenGetsOnlyTheChangedRange` changes two of 2000 items while a
+listener is offline: on reconnecting, it receives 9.3 KB (7.6 KB for one),
+against 87 KB for all of it.
+
+A node's priority goes before the first key that sorts after `.priority`;
+when none does (push IDs start with "-"), the hash leaves it out, as
+upstream's does, and so do the server's updates. Applying the update for the
+last range deleted it, with upstream's ranges too: now a priority in no range
+is kept. The emulator test also runs with a priority, before and after every
+key; one of the items it changes is the last.
+
+Micro-benchmarks, 10k items, p50:
+
+| | Before | Now |
+|---|---:|---:|
+| A listen's size estimate and compound hash, after one item changed | ≈ 21 ms | **2.7 ms** |
+| … with the data hash, which every listen computes | ≈ 24 ms | **5.3 ms** |
+| Compound hash, ranges between children, computed whole | – | 15 ms |
+
+(The data hash after a change, 2.5 ms, hashes every child's cached hash, as
+upstream does.) "Before" is the size estimate (3.3 ms) and the compound hash
+(18 ms) computed whole.
+
 ## The encoder's allocations
 
 `FNodeEncoder` was 4× faster than `FirebaseDataEncoder` and `nodeFrom`, but
@@ -358,6 +403,7 @@ made more allocations: 59 for each of the micro-benchmark's items.
   benefits too.
 
 `FNodeEncoderTests` now also checks the paths in errors, from both phases.
+
 Micro-benchmarks, 10k items, p50:
 
 | | Before | Now |
@@ -391,6 +437,4 @@ included, so it's no longer on the list.
 
 ## Open
 
-- **A changed tree's compound hash is computed whole** (18 ms for 10k
-  items): the ranges depend on the whole tree's size.
 - **The device study** (the background probe, P7) isn't in yet.

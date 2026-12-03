@@ -236,6 +236,9 @@ public enum FSnapshotUtilities {
         case let .leaf(value):
             return estimateLeafNodeSize(value, priority: node.getPriority())
         case let .children(children):
+            if let cached = node.cachedSizeEstimate {
+                return cached
+            }
             var sum = 1 // opening brackets
             for (key, child) in children {
                 // In UTF-8 bytes: counting characters breaks graphemes, and
@@ -244,6 +247,7 @@ public enum FSnapshotUtilities {
                 sum += 4 // quotes around key and colon and (comma or closing bracket)
                 sum += estimateSerializedNodeSize(child)
             }
+            node.cacheSizeEstimate(sum)
             return sum
         }
     }
