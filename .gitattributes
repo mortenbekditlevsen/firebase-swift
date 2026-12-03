@@ -1,0 +1,6 @@
+# Upstream's Objective-C layer and tests, kept as reference for porting but
+# excluded in Package.swift: left out of GitHub's language statistics.
+Sources/Firestore/Example/** linguist-vendored
+Sources/Firestore/Source/API/** linguist-vendored
+Sources/Firestore/Source/Public/** linguist-vendored
+Sources/Firestore/core/test/** linguist-vendored
