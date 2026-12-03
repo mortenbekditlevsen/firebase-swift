@@ -24,6 +24,12 @@ import Foundation
 let benchmarks: @Sendable () -> Void = {
   let items = Fixtures.items(count: 10_000)
   let json = try! Fixtures.json(items)
+  // As the server and the cache send it: keys in order, so no sorting.
+  let sortedJSON: Data = {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return try! encoder.encode(items)
+  }()
   let node = try! DatabaseBenchmarking.parseNode(json)
   let foundationValue = try! JSONSerialization.jsonObject(with: json)
   // As apps write: Swift dictionaries of Swift values.
@@ -39,6 +45,12 @@ let benchmarks: @Sendable () -> Void = {
   Benchmark("parse: JSON bytes -> node (FJSONScanner)") { benchmark in
     for _ in benchmark.scaledIterations {
       blackHole(try DatabaseBenchmarking.parseNode(json))
+    }
+  }
+
+  Benchmark("parse: JSON bytes, keys in order -> node (FJSONScanner)") { benchmark in
+    for _ in benchmark.scaledIterations {
+      blackHole(try DatabaseBenchmarking.parseNode(sortedJSON))
     }
   }
 

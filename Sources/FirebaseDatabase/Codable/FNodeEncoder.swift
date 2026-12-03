@@ -35,7 +35,11 @@ struct FNodeEncoder: Sendable {
 
     func encode<T: Encodable>(_ value: T) throws -> FNode {
         let encoded = try context.box(value, at: .root)
-        return try context.node(encoded, depth: 0, path: .root)
+        do {
+            return try context.node(encoded, depth: 0)
+        } catch {
+            throw error.error
+        }
     }
 }
 
@@ -51,14 +55,26 @@ enum FEncodedValue {
 }
 
 final class FEncodedObject {
-    var children: [String: FEncodedValue] = [:]
+    var children: [String: FEncodedValue]
+
+    /// Room for 8 children unless told otherwise: growing one at a time
+    /// took four allocations for 10.
+    init(capacity: Int = 8) {
+        children = .init(minimumCapacity: capacity)
+    }
 }
 
 final class FEncodedArray {
     var elements: [FEncodedValue] = []
+
+    init() {
+        elements.reserveCapacity(4)
+    }
 }
 
-final class FEncodedSlot {
+/// Where an encoder puts its value: the encoder itself, so that encoding a
+/// value takes one allocation, not two.
+class FEncodedSlot {
     var value: FEncodedValue?
 }
 
@@ -98,16 +114,17 @@ final class FNodeEncodingContext: @unchecked Sendable {
             let encoder = FNodeValueEncoder(context: self, path: path)
             try value.encode(to: encoder)
             // A value that encodes nothing is an empty object, as before.
-            return encoder.slot.value ?? .object(FEncodedObject())
+            return encoder.value ?? .object(FEncodedObject())
         }
     }
 
-    func float<T: BinaryFloatingPoint & LosslessStringConvertible>(_ value: T, at path: FCodingPath) throws
-        -> FEncodedValue {
+    /// `path` is only built for values that can't be encoded.
+    func float<T: BinaryFloatingPoint & LosslessStringConvertible>(_ value: T, at path: @autoclosure () -> FCodingPath)
+        throws -> FEncodedValue {
         guard value.isFinite else {
             guard case .convertToString(let positiveInfinity, let negativeInfinity, let nan) = floatStrategy else {
                 throw EncodingError.invalidValue(value, .init(
-                    codingPath: path.keys,
+                    codingPath: path().keys,
                     debugDescription: "Unable to encode \(T.self).\(value) directly. Use "
                         + "NonConformingFloatEncodingStrategy.convertToString to specify how it should be encoded."
                 ))
@@ -153,7 +170,7 @@ final class FNodeEncodingContext: @unchecked Sendable {
     private func encoded(at path: FCodingPath, _ encode: (any Encoder) throws -> Void) throws -> FEncodedValue {
         let encoder = FNodeValueEncoder(context: self, path: path)
         try encode(encoder)
-        return encoder.slot.value ?? .object(FEncodedObject())
+        return encoder.value ?? .object(FEncodedObject())
     }
 
     func key(_ key: some CodingKey, at path: FCodingPath) -> String {
@@ -169,65 +186,94 @@ final class FNodeEncodingContext: @unchecked Sendable {
 
     // MARK: Nodes
 
+    /// An invalid value found while making the node. Its path is built as
+    /// it's thrown up through the containers, so valid data builds none.
+    struct NodeFailure: Error {
+        let value: FEncodedValue
+        let description: String
+        /// The keys from the value up, innermost first.
+        var keys: [any CodingKey] = []
+
+        var error: EncodingError {
+            .invalidValue(value, .init(codingPath: keys.reversed(), debugDescription: description))
+        }
+    }
+
     /// The node of an encoded value, by the rules of `nodeFrom`.
-    func node(_ value: FEncodedValue, depth: Int, path: FCodingPath) throws -> FNode {
+    func node(_ value: FEncodedValue, depth: Int) throws(NodeFailure) -> FNode {
         guard depth <= kFirebaseMaxObjectDepth else {
-            throw invalid(value, at: path, "Max object depth exceeded.")
+            throw NodeFailure(value: value, description: "Max object depth exceeded.")
         }
         switch value {
         case .null:
             return .empty
         case .leaf(let leaf):
-            try validate(leaf, at: path)
+            try validate(leaf)
             return .leaf(leaf)
         case .pending(let slot):
-            return try node(slot.value ?? .null, depth: depth, path: path)
+            return try node(slot.value ?? .null, depth: depth)
         case .array(let array):
             var children: [FChild] = []
+            children.reserveCapacity(array.elements.count)
             for (index, element) in array.elements.enumerated() {
-                let child = try node(element, depth: depth + 1, path: path.appending(FCodingKey(index: index)))
+                let child = try node(element, depth: depth + 1, at: FCodingKey(index: index))
                 if !child.isEmpty {
                     children.append(FChild(key: KeyIndex(key: String(index)), value: child))
                 }
             }
             return children.isEmpty ? .empty : .children(FChildren(sortedChildren: children))
         case .object(let object):
-            return try node(object, depth: depth, path: path)
+            return try node(object, depth: depth)
         }
     }
 
-    private func node(_ object: FEncodedObject, depth: Int, path: FCodingPath) throws -> FNode {
+    /// The node of a container's value, adding `key` to the path of a failure.
+    private func node(_ value: FEncodedValue, depth: Int, at key: @autoclosure () -> any CodingKey)
+        throws(NodeFailure) -> FNode {
+        do {
+            return try node(value, depth: depth)
+        } catch {
+            var failure = error
+            failure.keys.append(key())
+            throw failure
+        }
+    }
+
+    private func node(_ object: FEncodedObject, depth: Int) throws(NodeFailure) -> FNode {
         if let serverValue = object.children[kServerValueSubKey] {
             guard object.children.count == 1 else {
-                throw invalid(.object(object), at: path, "Cannot store other keys with server value keys.")
+                throw NodeFailure(value: .object(object), description: "Cannot store other keys with server value keys.")
             }
-            return .leaf(.deferredValue(try serverValueOp(serverValue, at: path)))
+            return .leaf(.deferredValue(try serverValueOp(serverValue)))
         }
         var priority: FNode?
         if let value = object.children[kPayloadPriority] {
-            let node = try node(value, depth: depth + 1, path: path.appending(FCodingKey(kPayloadPriority)))
+            let node = try node(value, depth: depth + 1, at: FCodingKey(kPayloadPriority))
             switch node.type {
             case .empty: break
             case .leaf(.string), .leaf(.int64), .leaf(.double): priority = node
-            default: throw invalid(value, at: path, "Invalid priority: must be a string or a number.")
+            default: throw NodeFailure(value: value, description: "Invalid priority: must be a string or a number.")
             }
         }
         if let value = object.children[kPayloadValue] {
-            let node = try node(value, depth: depth + 1, path: path.appending(FCodingKey(kPayloadValue)))
+            let node = try node(value, depth: depth + 1, at: FCodingKey(kPayloadValue))
             guard case .leaf(let leaf) = node.type else {
-                throw invalid(value, at: path, "Invalid data type used with .value: can only be a string, number or boolean.")
+                throw NodeFailure(value: value,
+                                  description: "Invalid data type used with .value: can only be a string, number or boolean.")
             }
             return .leaf(leaf, priority: priority)
         }
         var children: [FChild] = []
         children.reserveCapacity(object.children.count)
         for (key, value) in object.children where key != kPayloadPriority {
-            let childPath = path.appending(FCodingKey(key))
             guard FValidation.isValidKey(key) else {
-                throw invalid(value, at: childPath,
-                              "Invalid key \"\(key)\": keys must be non-empty and can't contain '/' '.' '#' '$' '[' or ']'.")
+                throw NodeFailure(
+                    value: value,
+                    description: "Invalid key \"\(key)\": keys must be non-empty and can't contain '/' '.' '#' '$' '[' or ']'.",
+                    keys: [FCodingKey(key)]
+                )
             }
-            let child = try node(value, depth: depth + 1, path: childPath)
+            let child = try node(value, depth: depth + 1, at: FCodingKey(key))
             if !child.isEmpty {
                 children.append(FChild(key: KeyIndex(key: key), value: child))
             }
@@ -237,7 +283,7 @@ final class FNodeEncodingContext: @unchecked Sendable {
         return .children(FChildren(sortedChildren: children), priority: priority)
     }
 
-    private func serverValueOp(_ value: FEncodedValue, at path: FCodingPath) throws -> ServerValueOp {
+    private func serverValueOp(_ value: FEncodedValue) throws(NodeFailure) -> ServerValueOp {
         switch value {
         case .leaf(.string(ServerValues.timestampKey)):
             return .timestamp
@@ -249,37 +295,32 @@ final class FNodeEncodingContext: @unchecked Sendable {
         default:
             break
         }
-        throw invalid(value, at: path, "Unexpected server value.")
+        throw NodeFailure(value: value, description: "Unexpected server value.")
     }
 
-    private func validate(_ leaf: LeafValue, at path: FCodingPath) throws {
+    private func validate(_ leaf: LeafValue) throws(NodeFailure) {
         switch leaf {
         case .double(let double) where !double.isFinite:
-            throw invalid(.leaf(leaf), at: path, "Cannot store \(double).")
+            throw NodeFailure(value: .leaf(leaf), description: "Cannot store \(double).")
         case .string(let string) where string.utf8.count > kFirebaseMaxLeafSize:
-            throw invalid(.leaf(leaf), at: path, "String exceeds max size of \(kFirebaseMaxLeafSize) utf8 bytes.")
+            throw NodeFailure(value: .leaf(leaf),
+                              description: "String exceeds max size of \(kFirebaseMaxLeafSize) utf8 bytes.")
         default:
             break
         }
-    }
-
-    private func invalid(_ value: FEncodedValue, at path: FCodingPath, _ description: String) -> EncodingError {
-        .invalidValue(value, .init(codingPath: path.keys, debugDescription: description))
     }
 }
 
 // MARK: - Encoder
 
-/// An `Encoder` for one value, which ends up in `slot`.
-private final class FNodeValueEncoder: Encoder, SingleValueEncodingContainer {
+/// An `Encoder` for one value, which ends up in `value`.
+private final class FNodeValueEncoder: FEncodedSlot, Encoder, SingleValueEncodingContainer {
     let context: FNodeEncodingContext
     let path: FCodingPath
-    let slot: FEncodedSlot
 
-    init(context: FNodeEncodingContext, path: FCodingPath, slot: FEncodedSlot = FEncodedSlot()) {
+    init(context: FNodeEncodingContext, path: FCodingPath) {
         self.context = context
         self.path = path
-        self.slot = slot
     }
 
     var codingPath: [any CodingKey] { path.keys }
@@ -288,22 +329,22 @@ private final class FNodeValueEncoder: Encoder, SingleValueEncodingContainer {
     func container<Key: CodingKey>(keyedBy type: Key.Type) -> KeyedEncodingContainer<Key> {
         // Asking again gives the same container.
         let object: FEncodedObject
-        if case .object(let existing) = slot.value {
+        if case .object(let existing) = value {
             object = existing
         } else {
             object = FEncodedObject()
-            slot.value = .object(object)
+            value = .object(object)
         }
         return KeyedEncodingContainer(FNodeKeyedEncodingContainer<Key>(object: object, context: context, path: path))
     }
 
     func unkeyedContainer() -> any UnkeyedEncodingContainer {
         let array: FEncodedArray
-        if case .array(let existing) = slot.value {
+        if case .array(let existing) = value {
             array = existing
         } else {
             array = FEncodedArray()
-            slot.value = .array(array)
+            value = .array(array)
         }
         return FNodeUnkeyedEncodingContainer(array: array, context: context, path: path)
     }
@@ -312,22 +353,22 @@ private final class FNodeValueEncoder: Encoder, SingleValueEncodingContainer {
         self
     }
 
-    func encodeNil() { slot.value = .null }
-    func encode(_ value: Bool) { slot.value = .leaf(.bool(value)) }
-    func encode(_ value: String) { slot.value = .leaf(.string(value)) }
-    func encode(_ value: Double) throws { slot.value = try context.float(value, at: path) }
-    func encode(_ value: Float) throws { slot.value = try context.float(value, at: path) }
-    func encode(_ value: Int) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: Int8) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: Int16) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: Int32) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: Int64) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: UInt) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: UInt8) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: UInt16) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: UInt32) { slot.value = .leaf(.int(value)) }
-    func encode(_ value: UInt64) { slot.value = .leaf(.int(value)) }
-    func encode<T: Encodable>(_ value: T) throws { slot.value = try context.box(value, at: path) }
+    func encodeNil() { self.value = .null }
+    func encode(_ value: Bool) { self.value = .leaf(.bool(value)) }
+    func encode(_ value: String) { self.value = .leaf(.string(value)) }
+    func encode(_ value: Double) throws { self.value = try context.float(value, at: path) }
+    func encode(_ value: Float) throws { self.value = try context.float(value, at: path) }
+    func encode(_ value: Int) { self.value = .leaf(.int(value)) }
+    func encode(_ value: Int8) { self.value = .leaf(.int(value)) }
+    func encode(_ value: Int16) { self.value = .leaf(.int(value)) }
+    func encode(_ value: Int32) { self.value = .leaf(.int(value)) }
+    func encode(_ value: Int64) { self.value = .leaf(.int(value)) }
+    func encode(_ value: UInt) { self.value = .leaf(.int(value)) }
+    func encode(_ value: UInt8) { self.value = .leaf(.int(value)) }
+    func encode(_ value: UInt16) { self.value = .leaf(.int(value)) }
+    func encode(_ value: UInt32) { self.value = .leaf(.int(value)) }
+    func encode(_ value: UInt64) { self.value = .leaf(.int(value)) }
+    func encode<T: Encodable>(_ value: T) throws { self.value = try context.box(value, at: path) }
 }
 
 extension LeafValue {
@@ -391,9 +432,9 @@ private struct FNodeKeyedEncodingContainer<Key: CodingKey>: KeyedEncodingContain
     }
 
     private func superEncoder(at key: String, codingKey: some CodingKey) -> any Encoder {
-        let slot = FEncodedSlot()
-        object.children[key] = .pending(slot)
-        return FNodeValueEncoder(context: context, path: path.appending(codingKey), slot: slot)
+        let encoder = FNodeValueEncoder(context: context, path: path.appending(codingKey))
+        object.children[key] = .pending(encoder)
+        return encoder
     }
 }
 
@@ -448,10 +489,9 @@ private struct FNodeUnkeyedEncodingContainer: UnkeyedEncodingContainer {
     }
 
     mutating func superEncoder() -> any Encoder {
-        let slot = FEncodedSlot()
-        let path = nextPath
-        append(.pending(slot))
-        return FNodeValueEncoder(context: context, path: path, slot: slot)
+        let encoder = FNodeValueEncoder(context: context, path: nextPath)
+        append(.pending(encoder))
+        return encoder
     }
 }
 
@@ -464,8 +504,7 @@ private protocol FNodeStringKeyedEncodable {
 
 extension Dictionary: FNodeStringKeyedEncodable where Key == String, Value: Encodable {
     fileprivate func box(context: FNodeEncodingContext, at path: FCodingPath) throws -> FEncodedValue {
-        let object = FEncodedObject()
-        object.children.reserveCapacity(count)
+        let object = FEncodedObject(capacity: count)
         for (key, value) in self {
             object.children[key] = try context.box(value, at: path.appending(FCodingKey(key)))
         }

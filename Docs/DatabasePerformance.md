@@ -331,12 +331,61 @@ Micro-benchmarks, 10k items, p50:
 | Compound hash, the same data again | 30 ms | **42 ns** |
 | Size estimate, computed | 4.2 ms | **3.3 ms** |
 
+## The encoder's allocations
+
+`FNodeEncoder` was 4× faster than `FirebaseDataEncoder` and `nodeFrom`, but
+made more allocations: 59 for each of the micro-benchmark's items.
+
+- **Paths only for errors.** Making the node built a coding path for every
+  child, in case it was invalid. A failure now gathers its path as it's
+  thrown up through the containers (typed throws), and a float's path is
+  built only when it can't be encoded. `FCodingKey` (a `String` and an
+  `Int?`, 25 bytes) didn't fit in an `any CodingKey` and was boxed each time;
+  it's an enum now, which does.
+- **The encoder is its value's slot**, instead of allocating one.
+- **Room reserved:** 8 children for an object (10 took four allocations,
+  growing), 4 elements for an array, the exact count for a dictionary's
+  object and for an array's children.
+- **Children arrays aren't copied for a little spare room.** `FChildren` made
+  an exact-size copy whenever an array had room to spare, which a reserved
+  array usually has, from malloc's rounding. It now copies when more than a
+  quarter is spare (builders that append can have twice the room). Parsing
+  benefits too.
+
+`FNodeEncoderTests` now also checks the paths in errors, from both phases.
+Micro-benchmarks, 10k items, p50:
+
+| | Before | Now |
+|---|---:|---:|
+| Encode `[String: BenchItem]` to a node | 55 ms, 590K allocations | **37 ms, 170K** |
+| … `FirebaseDataEncoder` and `nodeFrom` | 278 ms, 441K | 284 ms, 431K |
+| Decode a node to `[String: BenchItem]` | 24 ms, 280K | 24 ms, **250K** |
+| Parse JSON to a node | 30 ms, 131K | 28 ms, **121K** |
+
+What's left is mostly what `Encodable` needs: an encoder and a container for
+each nested value, and the tree of encoded values, which super encoders and
+containers filled after they're placed need.
+
+## Parsing, with keys in order
+
+Parsing the micro-benchmark's JSON took 2× as long as JSONSerialization
+alone. Profiled, almost half of it was sorting: the fixture comes from
+`JSONEncoder`, whose keys are in hash order, while the server and the cache
+send them in order, which the scanner checks and then doesn't sort. A new
+micro-benchmark parses the same items with their keys in order (10k items,
+p50):
+
+| | Time | Allocations |
+|---|---:|---:|
+| Keys in order (as the server sends them) | **14 ms** | 121K |
+| Keys in hash order (the fixture) | 26 ms | 121K |
+| JSONSerialization alone | 11 ms | 64K |
+
+With keys in order, parsing is 1.3× JSONSerialization, building the nodes
+included, so it's no longer on the list.
+
 ## Open
 
 - **A changed tree's compound hash is computed whole** (18 ms for 10k
   items): the ranges depend on the whole tree's size.
-- **The encoder still makes as many allocations as the old path.** It's 4×
-  faster, but its containers are reference boxes.
-- **Parsing builds a tree.** It's 2× JSONSerialization alone, which makes
-  none. Most of the rest is copying and releasing keys and nodes.
 - **The device study** (the background probe, P7) isn't in yet.
