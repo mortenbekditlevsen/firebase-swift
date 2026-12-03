@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+internal import FirebaseFirestoreInternalWrapper
 import Foundation
 
 // The pipeline bridge: the `__`-prefixed classes upstream defines in

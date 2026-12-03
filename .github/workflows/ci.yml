@@ -42,7 +42,8 @@ jobs:
       - name: Test
         timeout-minutes: 20
         run: swift test --skip-build
-      # Only FirebaseFirestore may need C++ interoperability in its importers.
+      # No module may need C++ interoperability in its importers (for
+      # FirebaseFirestore, FirestoreWithoutCxxInteropTests checks it).
       - name: Build an app without C++ interop
         run: swift build --package-path Tests/WithoutCxxInterop
       - uses: actions/setup-java@v4
@@ -241,7 +242,8 @@ jobs:
       - name: Test
         timeout-minutes: 20
         run: swift test --skip-build
-      # Only FirebaseFirestore may need C++ interoperability in its importers.
+      # No module may need C++ interoperability in its importers (for
+      # FirebaseFirestore, FirestoreWithoutCxxInteropTests checks it).
       - name: Build an app without C++ interop
         run: swift build --package-path Tests/WithoutCxxInterop
       - uses: actions/setup-java@v4
