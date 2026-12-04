@@ -40,6 +40,10 @@ private let keyCharacters: [String] = {
   return result
 }()
 
+/// Serialized, and yielding as the loops go: in parallel, the loops over
+/// every key character held the concurrency pool's threads for seconds, so
+/// other suites' timing checks failed (on CI's Linux runners).
+@Suite(.serialized)
 struct FNextPushIdTests {
   @Test func successorSpecialValues() {
     #expect(FNextPushId.successor("\(Int32.max)") == minChar)
@@ -69,23 +73,26 @@ struct FNextPushIdTests {
     #expect(FNextPushId.predecessor("\u{80}") == padded("\u{7E}"))
   }
 
-  @Test func predecessorsSortBefore() {
-    for key in keyCharacters where FValidation.isValidKey(key) {
+  @Test func predecessorsSortBefore() async {
+    for (index, key) in keyCharacters.enumerated() where FValidation.isValidKey(key) {
+      if index % 512 == 0 { await Task.yield() }
       #expect(FUtilities.compareKey(key, FNextPushId.predecessor(key)) == .orderedDescending,
               "predecessor of \(key.unicodeScalars.first!.value)")
     }
   }
 
-  @Test func successorsSortAfter() {
-    for key in keyCharacters where FValidation.isValidKey(key) {
+  @Test func successorsSortAfter() async {
+    for (index, key) in keyCharacters.enumerated() where FValidation.isValidKey(key) {
+      if index % 512 == 0 { await Task.yield() }
       #expect(FUtilities.compareKey(key, FNextPushId.successor(key)) == .orderedAscending,
               "successor of \(key.unicodeScalars.first!.value)")
     }
   }
 
-  @Test func predecessorOfASurrogatePairAfterAPrefix() {
+  @Test func predecessorOfASurrogatePairAfterAPrefix() async {
     // Upstream fixed the range rewriting the high surrogate here (#16415).
     for codePoint in stride(from: 0x10000, through: 0x10FFFF, by: 0x100) {
+      if codePoint % 0x10000 == 0 { await Task.yield() }
       let key = "abc" + String(Unicode.Scalar(codePoint)!)
       #expect(FUtilities.compareKey(key, FNextPushId.predecessor(key)) == .orderedDescending)
     }

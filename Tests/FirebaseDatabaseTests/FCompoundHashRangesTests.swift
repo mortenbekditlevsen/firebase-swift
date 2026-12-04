@@ -19,6 +19,11 @@ import Testing
 /// Compound hashes whose ranges end between the children (`byChildren`):
 /// each range as the builder hashes it when ended there, and a change only
 /// touching its own range.
+///
+/// Serialized, and yielding between trees: in parallel, the tests held the
+/// concurrency pool's threads for seconds, so other suites' timing checks
+/// failed (on CI's Linux runners).
+@Suite(.serialized)
 struct FCompoundHashRangesTests {
     /// A node with many children, random below them, sometimes with a
     /// priority and numeric keys.
@@ -39,10 +44,11 @@ struct FCompoundHashRangesTests {
                                  remembering: remembering)
     }
 
-    @Test func theRangesAreTheBuildersEndedBetweenChildren() throws {
+    @Test func theRangesAreTheBuildersEndedBetweenChildren() async throws {
         var random = SeededRandom(seed: 0x4A4E_6E5)
         var tested = 0
         for _ in 0 ..< 200 {
+            await Task.yield()
             let node = manyChildren(using: &random)
             guard let hash = byChildren(node) else { continue }
             tested += 1
@@ -55,10 +61,11 @@ struct FCompoundHashRangesTests {
         #expect(tested > 150)
     }
 
-    @Test func aChangeOnlyTouchesItsRange() throws {
+    @Test func aChangeOnlyTouchesItsRange() async throws {
         var random = SeededRandom(seed: 0xC4A9_6E)
         var tested = 0
         for _ in 0 ..< 100 {
+            await Task.yield()
             let node = manyChildren(using: &random)
             guard let before = byChildren(node), case .children(let children) = node.type else { continue }
             // A number for another: the same size, so the same ranges.
@@ -73,9 +80,10 @@ struct FCompoundHashRangesTests {
         #expect(tested > 50)
     }
 
-    @Test func rememberedRangesAreTheComputedOnes() throws {
+    @Test func rememberedRangesAreTheComputedOnes() async throws {
         var random = SeededRandom(seed: 0x4E3E)
         for _ in 0 ..< 50 {
+            await Task.yield()
             var node = manyChildren(using: &random)
             guard case .children(let children) = node.type else { continue }
             for step in 0 ..< 5 {

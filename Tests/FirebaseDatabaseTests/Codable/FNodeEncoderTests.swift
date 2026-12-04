@@ -18,15 +18,21 @@ import Foundation
 import Testing
 
 /// FNodeEncoder against FirebaseDataEncoder and `nodeFrom` (the path before it).
+///
+/// Serialized, and yielding between values: in parallel, the comparisons held
+/// the concurrency pool's threads for seconds, so other suites' timing checks
+/// failed (on CI's Linux runners).
+@Suite(.serialized)
 struct FNodeEncoderTests {
     private func encodeBothWays<T: Encodable>(_ value: T, _ encoder: FirebaseDataEncoder = .init()) throws
         -> (new: FNode, old: FNode) {
         (try FNodeEncoder(encoder).encode(value), FSnapshotUtilities.nodeFrom(try encoder.encode(value)))
     }
 
-    @Test func randomModelsEncodeAsBefore() throws {
+    @Test func randomModelsEncodeAsBefore() async throws {
         var random = SeededRandom(seed: 0xE4C0)
         for _ in 0 ..< 200 {
+            await Task.yield()
             let model = EncodedModel.random(using: &random)
             let (new, old) = try encodeBothWays(model)
             #expect(new == old, "\(old.val())")
@@ -34,9 +40,10 @@ struct FNodeEncoderTests {
         }
     }
 
-    @Test func randomTreesEncodeAsBefore() throws {
+    @Test func randomTreesEncodeAsBefore() async throws {
         var random = SeededRandom(seed: 0x7EE5)
         for _ in 0 ..< 300 {
+            await Task.yield()
             let node = FSnapshotUtilities.nodeFrom(randomJSON(depth: 0, using: &random))
             guard !node.isEmpty else { continue }
             // Through a Codable value: any JSON, decoded and encoded again.
