@@ -46,6 +46,10 @@ against 175, S2 227 against 484, S4a 141 against 245.
 Memory is now about level with upstream. S1 and S3 peak at 5 MB more, S4b at
 15 MB more, and S2 and S5 lower.
 
+This table is from P8, against upstream 13.1.1. The work since, in the
+sections below, changed S4b most: 252 ms in its A/B measurement, against
+598 ms here.
+
 ## Since P8: hashes and writes
 
 `Benchmarks/results/816d2dd3-hashes-writes-ab-*.jsonl`, measured A/B: the
@@ -149,9 +153,10 @@ For the 10k items (micro-benchmarks, p50; memory from the allocator):
   in base 64, so even the first hash is faster.
 - Written trees shrank because an empty priority no longer gets a box
   (it equals none): every written leaf had one.
-- A listen on large data still computes the compound hash (29 ms here),
-  which can't be cached per node: its ranges depend on the whole tree.
-  Now remembered per tree (below).
+- A listen on large data still computed the compound hash (29 ms here),
+  which can't be cached per node: upstream's ranges depend on the whole tree.
+  It's now remembered per tree, and after a change only the changed range is
+  hashed again (below).
 
 An earlier version kept a `String` per hash and a pointer in every node: 48
 bytes per node and +23% for the same tree, for the same speed.
