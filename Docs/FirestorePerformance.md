@@ -220,6 +220,15 @@ documents, medians of 10:
 `setData(from:)` is unchanged (53.0 and 30.6 ms here, upstream 118 and 56.8):
 the write encoder already remembered each type's checks.
 
+## Importers without C++ interop
+
+`FirebaseFirestore` imports its C++ wrapper internally and is built with
+library evolution, so apps that import it don't need C++ interoperability.
+Library evolution changes how code outside the module reaches its types, not
+the module's own code. F1 and F2, two runs each against the commit before:
+within run-to-run noise, except perhaps `F1-query`, 62–63 ms against
+59–61 ms (about 3%).
+
 ## Open
 
 - **The core's parse** of the bridge's values (`UserDataParser`) is most of

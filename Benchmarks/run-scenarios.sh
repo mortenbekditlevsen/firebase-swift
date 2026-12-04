@@ -14,13 +14,17 @@
 # limitations under the License.
 
 # Runs inside `firebase emulators:exec` (see run.sh). Each scenario runs once
-# per target in turn, so the targets see the same conditions.
+# per target in turn, so the targets see the same conditions. A target listed
+# twice ("upstream port upstream port") runs again after the emulator has
+# warmed up; each turn has its own paths, so it starts from the same data.
 
 set -euo pipefail
 
 run_id="r$(date +%s)"
 for scenario in $BENCHMARK_SCENARIOS; do
+  turn=0
   for target in $BENCHMARK_TARGETS; do
+    turn=$((turn + 1))
     binary="Benchmarks/$( [ "$target" = port ] && echo Port || echo Upstream )/.build/release/bench-$target"
     variants=default
     [ "$target" = upstream ] && variants="main background"
@@ -30,14 +34,14 @@ for scenario in $BENCHMARK_SCENARIOS; do
       echo "== $scenario $target $variant" >&2
       if [ "$scenario" = S5 ]; then
         # Prime once, then one cold read per process.
-        id="$run_id-$target-$variant"
+        id="$run_id-t$turn-$target-$variant"
         BENCH_CALLBACK_QUEUE=$queue "$binary" --scenario S5-prime --run-id "$id"
         for ((i = 0; i < BENCHMARK_ITERATIONS; i++)); do
           BENCH_CALLBACK_QUEUE=$queue "$binary" --scenario S5-cold --run-id "$id" \
             --output "$BENCHMARK_OUTPUT"
         done
       else
-        BENCH_CALLBACK_QUEUE=$queue "$binary" --scenario "$scenario" --run-id "$run_id-$variant" \
+        BENCH_CALLBACK_QUEUE=$queue "$binary" --scenario "$scenario" --run-id "$run_id-t$turn-$variant" \
           --iterations "$BENCHMARK_ITERATIONS" --output "$BENCHMARK_OUTPUT"
       fi
     done

@@ -1,9 +1,9 @@
 # Realtime Database: performance
 
 How the Swift port of Realtime Database compares with upstream's
-(firebase-ios-sdk 13.1.1), and how it got there. The benchmarks are in
-[Benchmarks/](../Benchmarks/README.md) and the raw results in
-`Benchmarks/results/`.
+(firebase-ios-sdk 13.2.0; 13.1.1 for the phases before), and how it got
+there. The benchmarks are in [Benchmarks/](../Benchmarks/README.md) and the
+raw results in `Benchmarks/results/`.
 
 ## How it's measured
 
@@ -26,25 +26,33 @@ and with background-queue callbacks; the table shows the faster of the two.
 
 ## Where it ended up
 
-`Benchmarks/results/12ed91a4-p8-final.jsonl`:
+`Benchmarks/results/14f332ee-upstream-13.2.0.jsonl`, against upstream 13.2.0.
+Each target ran twice, in turns (upstream, port, upstream, port), each turn
+on its own paths; the table has the second turns, as the emulator speeds up
+while it runs:
 
 | Scenario | Port before | **Port now** | Upstream | Now vs upstream | Peak MB: before → now (upstream) |
 |---|---:|---:|---:|---:|---:|
-| S1 | 596 ms | **49 ms** | 180 ms | 3.7× faster | 367 → **69** (64) |
-| S2 | 9815 ms | **174 ms** | 381 ms | 2.2× faster | 260 → **43** (45) |
-| S3 | 850 ms | **75 ms** | 281 ms | 3.7× faster | 402 → **74** (68) |
-| S3, the decode step alone | ≈ 300 ms | **23 ms** | 100 ms | 4.3× faster | |
-| S4a | 453 ms | **269 ms** | 340 ms | 1.3× faster | 18 → 20 (19) |
-| S4b | 1255 ms | **598 ms** | 7183 ms | 12× faster | 280 → **80** (64) |
-| S5 | 409 ms | **44 ms** | 405 ms | 9.2× faster | 254 → **49** (68) |
-| S6 | 5.7 ms | **2.3 ms** | 4.3 ms | 1.9× faster | 18 → 20 (19) |
+| S1 | 596 ms | **51 ms** | 184 ms | 3.6× faster | 367 → **73** (62) |
+| S2 | 9815 ms | **156 ms** | 392 ms | 2.5× faster | 260 → **45** (46) |
+| S3 | 850 ms | **73 ms** | 287 ms | 3.9× faster | 402 → **72** (68) |
+| S3, the decode step alone | ≈ 300 ms | **24 ms** | 104 ms | 4.4× faster | |
+| S4a | 453 ms | **237 ms** | 340 ms | 1.4× faster | 18 → 20 (19) |
+| S4b | 1255 ms | **226 ms** | 7407 ms | 33× faster | 280 → **74** (67) |
+| S5 | 409 ms | **41 ms** | 417 ms | 10× faster | 254 → **43** (69) |
+| S6 | 5.7 ms | **2.1 ms** | 4.3 ms | 2.0× faster | 18 → 20 (19) |
 
-"Before" is the baseline (`27d7dc8b-baseline.jsonl`). On the scenarios
-measured with it, the port also uses less CPU than upstream: S1 38 ms
-against 175, S2 227 against 484, S4a 141 against 245.
+"Before" is the baseline (`27d7dc8b-baseline.jsonl`); upstream is the faster
+of its main-queue and background-queue callbacks. The port also uses less CPU
+than upstream: S1 40 ms against 177, S2 236 against 499, S3 77 against 319,
+S4a 114 against 240, S4b 387 against 8541.
 
-Memory is now about level with upstream. S1 and S3 peak at 5 MB more, S4b at
-15 MB more, and S2 and S5 lower.
+Memory is about level with upstream: S1 peaks at 12 MB more, S4b at 7 MB
+more and S3 at 4 MB more; S2 is level and S5 26 MB lower.
+
+P8 ended at 598 ms for S4b (`12ed91a4-p8-final.jsonl`, against upstream
+13.1.1); the hashes and writes and the pending writes' index, below, made the
+rest. The others moved less (S2 174 → 156 ms, S4a 269 → 237).
 
 ## Since P8: hashes and writes
 
@@ -149,9 +157,10 @@ For the 10k items (micro-benchmarks, p50; memory from the allocator):
   in base 64, so even the first hash is faster.
 - Written trees shrank because an empty priority no longer gets a box
   (it equals none): every written leaf had one.
-- A listen on large data still computes the compound hash (29 ms here),
-  which can't be cached per node: its ranges depend on the whole tree.
-  Now remembered per tree (below).
+- A listen on large data still computed the compound hash (29 ms here),
+  which can't be cached per node: upstream's ranges depend on the whole tree.
+  It's now remembered per tree, and after a change only the changed range is
+  hashed again (below).
 
 An earlier version kept a `String` per hash and a pointer in every node: 48
 bytes per node and +23% for the same tree, for the same speed.

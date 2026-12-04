@@ -23,7 +23,7 @@ let package = Package(
   platforms: [.macOS(.v15)],
   dependencies: [
     .package(path: "../Scenarios"),
-    .package(url: "https://github.com/firebase/firebase-ios-sdk.git", exact: "13.1.1"),
+    .package(url: "https://github.com/firebase/firebase-ios-sdk.git", exact: "13.2.0"),
   ],
   targets: [
     .executableTarget(
