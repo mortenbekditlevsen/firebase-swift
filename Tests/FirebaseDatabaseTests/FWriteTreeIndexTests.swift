@@ -18,9 +18,13 @@ import Testing
 /// `FWriteTree.removeWriteId` answers its questions from an index of the
 /// writes by path, where upstream compares the removed write with every other
 /// one. These tests run both on the same random writes.
-@Suite struct FWriteTreeIndexTests {
+///
+/// Serialized, and yielding as they go: in parallel, the cases held every
+/// thread of the concurrency pool for seconds, so other suites' timing checks
+/// failed (on CI's Linux runners).
+@Suite(.serialized) struct FWriteTreeIndexTests {
     @Test(arguments: 0 ..< 300)
-    func behavesAsUpstreamsLoop(seed: Int) {
+    func behavesAsUpstreamsLoop(seed: Int) async {
         var random = SplitMix64(seed: UInt64(seed))
         let tree = FWriteTree()
         let reference = ReferenceWriteTree()
@@ -28,6 +32,7 @@ import Testing
         var nextId = 0
 
         for _ in 0 ..< 150 {
+            await Task.yield()
             let choice = random.next(below: 10)
             if choice < 4 || pending.isEmpty {
                 let path = randomPath(&random, maxDepth: 3)
@@ -67,16 +72,18 @@ import Testing
 
     /// Thousands of sibling writes, acknowledged oldest first, as a burst of
     /// sets gets acknowledged: each removal is visible and needs no rebuild.
-    @Test func acknowledgesManySiblingWrites() {
+    @Test func acknowledgesManySiblingWrites() async {
         let tree = FWriteTree()
         let parent = FPath(with: "items")
         for id in 0 ..< 20_000 {
+            if id % 1000 == 0 { await Task.yield() }
             tree.addOverwriteAtPath(parent.child(fromString: "item\(id)"), newData: .leaf(.int64(Int64(id))),
                                     writeId: id, isVisible: true)
         }
         var visible = 0
-        for id in 0 ..< 20_000 where tree.removeWriteId(id) {
-            visible += 1
+        for id in 0 ..< 20_000 {
+            if id % 1000 == 0 { await Task.yield() }
+            if tree.removeWriteId(id) { visible += 1 }
         }
         #expect(visible == 20_000)
         #expect(tree.allWrites.isEmpty)
