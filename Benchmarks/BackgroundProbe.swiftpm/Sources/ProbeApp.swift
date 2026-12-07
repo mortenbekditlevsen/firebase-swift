@@ -40,18 +40,24 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Database") {
+                Section {
                     TextField("https://<project>-default-rtdb.firebaseio.com", text: $model.databaseURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                     Picker("Transport", selection: $model.transport) {
-                        ForEach(ProbeTransport.allCases) { Text($0.title).tag($0) }
+                        ForEach(ProbeSDK.transports) { Text($0.title).tag($0) }
                     }
-                    Toggle("Connection checks", isOn: $model.checks)
+                    if ProbeSDK.hasChecks {
+                        Toggle("Connection checks", isOn: $model.checks)
+                    }
                     Button(model.isRunning ? "Stop" : "Start") {
                         commenting = model.isRunning ? .stop : .start
                     }
+                } header: {
+                    Text("Database")
+                } footer: {
+                    Text(ProbeSDK.name)
                 }
 
                 Section("Now") {
@@ -109,7 +115,7 @@ struct ContentView: View {
             }
             .navigationTitle("Background probe")
             .sheet(item: $commenting) { action in
-                CommentSheet(action: action, context: "\(model.scenario.rawValue) · \(model.transport.title)\(model.checks ? "" : " · no checks")") { comment in
+                CommentSheet(action: action, context: "\(model.scenario.rawValue) · \(model.transport.title)\(ProbeSDK.hasChecks && !model.checks ? " · no checks" : "")") { comment in
                     switch action {
                     case .start: model.start(comment: comment)
                     case .stop: model.stop(comment: comment)
