@@ -511,5 +511,6 @@ network comes back. NIO kept up, except on coming back:
 | Airplane mode off: connected again | ~1 s | 11 s | 3 s | 1 s |
 
 The 11 seconds were most likely an attempt made while offline, which path
-changes didn't interrupt. The restart when the network comes back is meant
-for that; it hasn't been on a device yet.
+changes didn't interrupt. With the restart when the network comes back, a
+third run (one test) had NIO connected again 5 seconds after Wi-Fi
+returned, and disconnected as soon as the path went offline.
