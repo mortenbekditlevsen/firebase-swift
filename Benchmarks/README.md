@@ -97,8 +97,10 @@ On a Mac's loopback all three transports load and stream about equally
 fast (`results/360802cd-p7-transports.jsonl`): Network.framework and
 URLSession use more CPU per message (S4a: about 280–310 ms against NIO's
 190). Loopback says nothing about backgrounding or network changes, which
-is what decides the default on iOS; the background probe measures those on
-a device.
+is what decides the default on iOS. The background probe measures those on
+a device: Network.framework handled them best, so it's the default on iOS,
+tvOS and visionOS (see "On a device" in
+[Docs/DatabasePerformance.md](../Docs/DatabasePerformance.md#on-a-device)).
 
 ## Notes
 

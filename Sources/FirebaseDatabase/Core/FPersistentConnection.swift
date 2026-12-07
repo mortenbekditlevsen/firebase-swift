@@ -432,8 +432,8 @@ final class FPersistentConnection {
         await withDiscardingTaskGroup { group in
             if let monitor = config.connectivity {
                 group.addTask {
-                    for await _ in monitor.changes() {
-                        await self.networkMayHaveChanged()
+                    for await change in monitor.changes() {
+                        await self.networkMayHaveChanged(change)
                     }
                 }
             }
@@ -636,11 +636,21 @@ final class FPersistentConnection {
     /// After a network change or foregrounding: reconnects at once if
     /// disconnected, and checks that the connection still works if connected.
     /// (The old connection can be dead without the socket noticing.)
-    func networkMayHaveChanged() {
+    ///
+    /// A connection (or an attempt) over a network that went away is replaced
+    /// at once: it can't work, and a POSIX socket doesn't notice before the
+    /// check would time out.
+    func networkMayHaveChanged(_ change: NetworkChange = .mayHaveChanged) {
         backoff.reset()
         wake()
-        guard let link, link.ready,
-              let requestNumber = sendAction(kFWPRequestActionStats,
+        guard let link else { return }
+        if change == .connectionLost {
+            FFLog("I-RDB034062", "The connection's network went away; reconnecting")
+            closeConnection()
+            return
+        }
+        guard link.ready else { return }
+        guard let requestNumber = sendAction(kFWPRequestActionStats,
                                              body: [kFWPRequestCounters: [String: Any]()],
                                              sensitive: false, expecting: .probe)
         else { return }

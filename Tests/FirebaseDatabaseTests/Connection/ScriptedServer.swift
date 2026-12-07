@@ -172,17 +172,17 @@ final class ScriptedConnection: DatabaseTransportConnection {
 
 /// Network changes on demand.
 final class TestConnectivity: ConnectivityMonitor {
-    private let stream: AsyncStream<Void>
-    private let continuation: AsyncStream<Void>.Continuation
+    private let stream: AsyncStream<NetworkChange>
+    private let continuation: AsyncStream<NetworkChange>.Continuation
 
     init() {
         (stream, continuation) = AsyncStream.makeStream()
     }
 
-    func changes() -> AsyncStream<Void> { stream }
+    func changes() -> AsyncStream<NetworkChange> { stream }
 
-    func change() {
-        continuation.yield()
+    func change(_ change: NetworkChange = .mayHaveChanged) {
+        continuation.yield(change)
     }
 }
 

@@ -247,10 +247,12 @@ Realtime Database talks to its server over a WebSocket, opened by a
 `DatabaseTransport`. There are three:
 
 - `NIODatabaseTransport`: SwiftNIO on POSIX sockets, with swift-nio-ssl. The
-  default, except on watchOS and Windows.
+  default on macOS, Linux and Android.
 - `NIOTSDatabaseTransport` (Apple platforms): SwiftNIO on Network.framework,
   with the system's TLS. When the system finds a better network path (Wi-Fi
-  after cellular), it reconnects on it.
+  after cellular), it reconnects on it. The default on iOS, tvOS and
+  visionOS, where it coped best with network changes on a device
+  ([Docs/DatabasePerformance.md](Docs/DatabasePerformance.md#on-a-device)).
 - `URLSessionDatabaseTransport` (Apple platforms and Windows): the default on
   watchOS.
 - `WinHTTPDatabaseTransport` (Windows): WinHTTP, Windows' own HTTP client,
@@ -258,7 +260,9 @@ Realtime Database talks to its server over a WebSocket, opened by a
 
 Whichever it is, the client reconnects with a backoff when a connection
 fails, at once when the network changes or the app returns to the
-foreground, and checks a connection that may have died meanwhile. Set
+foreground, and checks a connection that may have died meanwhile. When the
+network goes away, or the interface it used (Wi-Fi being turned off), the
+connection is replaced without waiting for the check. Set
 another transport before using the database:
 
 ```swift

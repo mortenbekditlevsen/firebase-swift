@@ -246,6 +246,40 @@ struct PersistentConnectionTests {
         shutDown()
     }
 
+    /// When the network goes away (or Wi-Fi, which the path preferred), the
+    /// connection can't work: it's replaced without waiting for a check.
+    @Test func aLostNetworkReplacesTheConnectionAtOnce() async throws {
+        let first = try await connect()
+        connectivity.change(.connectionLost)
+        try await first.waitUntilClosed()
+        _ = try await server.connection(2)
+        shutDown()
+    }
+
+    /// An attempt over the network that went away starts over, rather than
+    /// waiting for the handshake timeout.
+    @Test func aLostNetworkRestartsAnAttempt() async throws {
+        connection.open()
+        let first = try await server.connection(1)
+        connectivity.change(.connectionLost)
+        try await first.waitUntilClosed()
+        _ = try await server.connection(2)
+        shutDown()
+    }
+
+    /// Other changes leave an attempt alone: paths change every second or two
+    /// as a network comes up, which would keep restarting a slow handshake.
+    @Test func aNetworkChangeLeavesAnAttemptAlone() async throws {
+        connection.open()
+        let first = try await server.connection(1)
+        connectivity.change()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!first.isClosed)
+        first.hello()
+        try await eventually("connected") { delegate.connects == 1 }
+        shutDown()
+    }
+
     @Test func aNetworkChangeCutsTheBackoffShort() async throws {
         server.failNextConnection()
         connection.open()

@@ -17,8 +17,9 @@ import NIOCore
 
 /// Opens the WebSocket connections a `Database` talks to its server over.
 ///
-/// The Database uses `NIODatabaseTransport` by default (`URLSessionDatabaseTransport`
-/// on watchOS, `WinHTTPDatabaseTransport` on Windows). Set `Database.transport` to
+/// The Database uses `NIOTSDatabaseTransport` by default on iOS, tvOS and
+/// visionOS, `URLSessionDatabaseTransport` on watchOS, `WinHTTPDatabaseTransport`
+/// on Windows, and `NIODatabaseTransport` elsewhere. Set `Database.transport` to
 /// use another one, e.g. your own.
 ///
 /// A transport must:
@@ -135,12 +136,19 @@ public enum DatabaseTransportError: Error, Sendable {
 }
 
 extension Database {
-    /// The transport used by default: `NIODatabaseTransport`, or
-    /// `URLSessionDatabaseTransport` on watchOS and `WinHTTPDatabaseTransport` on
-    /// Windows, where swift-nio-ssl doesn't build.
+    /// The transport used by default:
+    /// - `NIOTSDatabaseTransport` on iOS, tvOS and visionOS: Network.framework
+    ///   ends a connection as soon as its network goes away, where the POSIX
+    ///   sockets under `NIODatabaseTransport` don't notice (see "On a device"
+    ///   in Docs/DatabasePerformance.md).
+    /// - `URLSessionDatabaseTransport` on watchOS.
+    /// - `WinHTTPDatabaseTransport` on Windows, where swift-nio-ssl doesn't build.
+    /// - `NIODatabaseTransport` elsewhere (macOS, Linux, Android).
     public static let defaultTransport: any DatabaseTransport = {
         #if os(Windows)
             WinHTTPDatabaseTransport()
+        #elseif (os(iOS) || os(tvOS) || os(visionOS)) && canImport(NIOTransportServices)
+            NIOTSDatabaseTransport()
         #elseif os(watchOS) || !canImport(NIOSSL)
             URLSessionDatabaseTransport()
         #else
