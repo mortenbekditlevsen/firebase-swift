@@ -267,8 +267,20 @@ exclude. Their forks name those directories without the "/".
   `crypto/err/err.cc` declares them in C++ without `extern "C"`, which on
   Windows names them differently from C. Offered upstream as
   firebase/boringSSL-SwiftPM#36.
-- **swift-nio:** 2.105.2 from `mortenbekditlevsen/swift-nio`, branch
-  `windows-2.105.2`, with three Windows fixes:
+  It also prefixes its C symbols (`GRPC_SSL_new`, ...), as swift-crypto and
+  swift-nio-ssl do with their copies: `include/openssl/base.h` defines
+  `BORINGSSL_PREFIX`, and `include/boringssl_prefix_symbols.h` is generated
+  by `util/swiftpm_prefix_symbols.py` from builds on Linux and macOS (arm64
+  and x86_64). Unprefixed, they crashed HTTPS on Linux with Swift 6.4, which
+  exports an executable's symbols: the system's libssl, which libcurl and so
+  URLSession use, called BoringSSL's functions instead of its own. Not part
+  of #36; upstream builds it only for Apple platforms, where the clash can't
+  happen.
+- **swift-nio:** on Windows, 2.105.2 from `mortenbekditlevsen/swift-nio`,
+  branch `windows-2.105.2`; elsewhere Apple's, as swift-nio-ssl and
+  swift-nio-transport-services depend on it, so that SwiftPM doesn't find two
+  packages named swift-nio (it warns, and will make that an error). The
+  manifest picks by host. The fork has three Windows fixes:
   - casts in `CNIOWindows.h`, whose wrappers pass `void *` where WinSock
     takes `char *`. C++ doesn't allow that, so modules with C++ interop (as
     FirebaseDatabase's dependents) couldn't import NIO
