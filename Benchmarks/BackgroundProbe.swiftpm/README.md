@@ -46,6 +46,39 @@ transport had that problem in #14188, #13877 and #13855.
 | Wi-Fi → cellular, cellular → Wi-Fi | Turn Wi-Fi off or on in Control Center with the app open |
 | Airplane mode | On for a minute, then off, with the app open |
 | Low Power Mode | Turn it on, then repeat a background scenario |
+| Network change in the background | Background the app on Wi-Fi, change networks while it's away (leave the house, or turn Wi-Fi off), wait a few minutes, then open it again |
+
+## Replaying upstream's URLSession WebSocket (#14188)
+
+Upstream used `NSURLSessionWebSocketTask` on iOS from 10.27.0 to 11.8.0.
+Its users saw the Database stop syncing after the app had been in the
+background until they killed the app (#14188, #13877, #13855). Upstream went
+back to SocketRocket in 11.9.0 without finding the cause.
+
+| Versions | WebSocket on iOS | On resigning active | Reports |
+|---|---|---|---|
+| ≤ 10.25 | SocketRocket | | fine |
+| 10.27 – 11.1 | `NSURLSessionWebSocketTask` | closes the socket | extra disconnects (#13529) |
+| 11.2 – 11.8 | `NSURLSessionWebSocketTask` | nothing | never reconnects (#14188, #13877, #13855) |
+| ≥ 11.9 | SocketRocket | | fine |
+
+The transport **URLSession as upstream 11.2–11.8** replays 11.8.0's
+`FWebSocketConnection.m` (see `UpstreamReplayTransport.swift`). Turn
+**Connection checks** off as well, since upstream didn't check its connection
+on network changes or on returning to the foreground. The log then shows what
+the task itself reported (`transport` events): `didOpen`, `didClose`, receive
+and send failures (upstream ignored the latter), `didCompleteWithError` (which
+upstream didn't implement), and the task's state on each return to the
+foreground and on each test that timed out.
+
+A test that times out with the task still `running` and no failure reported is
+#14188: the connection died without the task saying so. Wait the full 60
+seconds in this mode.
+
+Ruled out so far, on a Mac against the emulator: after `close()`, upstream
+calls `receive` again on each failure, which loops (about 290,000 failures a
+second). But `didClose` arrives at once, even when the server never answers,
+and dropping the task there ends the loop after one failure.
 
 ## Results
 
@@ -63,11 +96,13 @@ line carries:
 - the transport and scenario;
 - the network (Wi-Fi, cellular, offline);
 - whether Low Power Mode was on;
+- `checks`: whether the connection checks were on (from version 4);
 - for a test's events, the milliseconds since the test started;
 - for `started` and `stopped` events, the `comment` entered, if any;
 - the log format's `version`: none before version 2, which added the
   `testStarted` events, tests on network changes, and every path update.
-  Version 3 added the `stopped` events and the comments.
+  Version 3 added the `stopped` events and the comments; version 4 the
+  `transport` events and `checks`.
 
 A test starts with a `testStarted` event, whose detail says what started it:
 `foreground`, `network change` or `Test now`.
@@ -76,4 +111,5 @@ The events are also signposts (subsystem `dev.firebase-swift.BackgroundProbe`),
 so you can watch them in Instruments.
 
 For a run without tapping, for example in the Simulator, launch the app with
-`-autostart -databaseURL <url> -transport nio|networkFramework|urlSession`.
+`-autostart -databaseURL <url> -transport nio|networkFramework|urlSession|upstreamURLSession`,
+and `-checks NO` to turn the connection checks off.

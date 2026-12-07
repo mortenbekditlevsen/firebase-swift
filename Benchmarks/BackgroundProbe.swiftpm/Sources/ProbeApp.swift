@@ -48,6 +48,7 @@ struct ContentView: View {
                     Picker("Transport", selection: $model.transport) {
                         ForEach(ProbeTransport.allCases) { Text($0.title).tag($0) }
                     }
+                    Toggle("Connection checks", isOn: $model.checks)
                     Button(model.isRunning ? "Stop" : "Start") {
                         commenting = model.isRunning ? .stop : .start
                     }
@@ -82,7 +83,8 @@ struct ContentView: View {
                     }
                     ForEach(model.summaries) { summary in
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(summary.scenario.rawValue) · \(summary.transport.rawValue)").font(.headline)
+                            Text("\(summary.scenario.rawValue) · \(summary.transport.rawValue)\(summary.checks ? "" : " · no checks")")
+                                .font(.headline)
                             Text(Self.describe(summary)).font(.footnote).monospacedDigit()
                         }
                     }
@@ -107,7 +109,7 @@ struct ContentView: View {
             }
             .navigationTitle("Background probe")
             .sheet(item: $commenting) { action in
-                CommentSheet(action: action, context: "\(model.scenario.rawValue) · \(model.transport.title)") { comment in
+                CommentSheet(action: action, context: "\(model.scenario.rawValue) · \(model.transport.title)\(model.checks ? "" : " · no checks")") { comment in
                     switch action {
                     case .start: model.start(comment: comment)
                     case .stop: model.stop(comment: comment)
@@ -117,7 +119,8 @@ struct ContentView: View {
         }
         .task {
             // For a run without tapping (e.g. in the Simulator):
-            // -autostart, with -databaseURL <url> and -transport <name>.
+            // -autostart, with -databaseURL <url>, -transport <name> and
+            // optionally -checks NO.
             guard ProcessInfo.processInfo.arguments.contains("-autostart") else { return }
             model.start()
             try? await Task.sleep(for: .seconds(3))

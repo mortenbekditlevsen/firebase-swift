@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import FirebaseCore
-import FirebaseDatabase
+@_spi(Benchmarking) import FirebaseDatabase
 import Foundation
 import Network
 import Observation
@@ -24,6 +24,8 @@ enum ProbeTransport: String, CaseIterable, Identifiable, Codable, Sendable {
     case nio
     case networkFramework
     case urlSession
+    /// Upstream 11.2.0–11.8.0's URLSession WebSocket, replayed.
+    case upstreamURLSession
 
     var id: Self { self }
 
@@ -32,14 +34,16 @@ enum ProbeTransport: String, CaseIterable, Identifiable, Codable, Sendable {
         case .nio: "NIO (POSIX sockets, swift-nio-ssl)"
         case .networkFramework: "NIO on Network.framework"
         case .urlSession: "URLSession"
+        case .upstreamURLSession: "URLSession as upstream 11.2–11.8"
         }
     }
 
-    var transport: any DatabaseTransport {
+    func transport(tracker: ReplayTracker) -> any DatabaseTransport {
         switch self {
         case .nio: NIODatabaseTransport()
         case .networkFramework: NIOTSDatabaseTransport()
         case .urlSession: URLSessionDatabaseTransport()
+        case .upstreamURLSession: UpstreamReplayTransport(tracker: tracker)
         }
     }
 }
@@ -54,6 +58,7 @@ enum ProbeScenario: String, CaseIterable, Identifiable, Codable, Sendable {
     case cellularToWifi = "Cellular → Wi-Fi"
     case airplaneMode = "Airplane mode on, then off"
     case lowPowerMode = "Low Power Mode"
+    case networkChangeInBackground = "Network change in the background"
     case other = "Other"
 
     var id: Self { self }
@@ -73,6 +78,8 @@ enum ProbeScenario: String, CaseIterable, Identifiable, Codable, Sendable {
             "Turn airplane mode on for a minute, then off, with the app open."
         case .lowPowerMode:
             "Turn Low Power Mode on, then repeat a background scenario."
+        case .networkChangeInBackground:
+            "Send the app to the background on Wi-Fi, change networks while it's away (leave the house, or turn Wi-Fi off), wait a few minutes, then open it again."
         case .other:
             "Anything else; describe it in the note."
         }
@@ -84,13 +91,17 @@ struct ProbeEvent: Codable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable {
         case started, stopped, background, foreground, connected, disconnected
         case testStarted, sentNonce, receivedNonce, timedOut, pathChanged, failed
+        /// What the replayed upstream transport's task reported, or its
+        /// state on a return to the foreground and on a timeout.
+        case transport
     }
 
     /// The log format. Logs from before versions have none. 2: tests start
     /// with `testStarted` (and also on network changes), every path update is
     /// logged, and disconnects after a network change aren't spurious.
     /// 3: `stopped` events, and the comments entered on Start and Stop.
-    static let currentVersion = 3
+    /// 4: `transport` events, and `checks`.
+    static let currentVersion = 4
 
     var version: Int? = currentVersion
     var id = UUID()
@@ -103,6 +114,9 @@ struct ProbeEvent: Codable, Identifiable, Sendable {
     var sinceForeground: Double?
     var network: String
     var lowPowerMode: Bool
+    /// Whether the Database's connection checks (on network changes and
+    /// returning to the foreground) were on; nil before version 4 (on).
+    var checks: Bool?
     var detail: String?
     /// The comment entered on Start or Stop, if any.
     var comment: String?
@@ -123,6 +137,15 @@ final class ProbeModel {
     var transport = ProbeTransport(rawValue: UserDefaults.standard.string(forKey: "transport") ?? "") ?? .nio {
         didSet {
             UserDefaults.standard.set(transport.rawValue, forKey: "transport")
+            if isRunning { start() }
+        }
+    }
+
+    /// Whether the Database checks its connection on network changes and on
+    /// returning to the foreground. Off replays upstream, which didn't.
+    var checks = UserDefaults.standard.object(forKey: "checks") == nil || UserDefaults.standard.bool(forKey: "checks") {
+        didSet {
+            UserDefaults.standard.set(checks, forKey: "checks")
             if isRunning { start() }
         }
     }
@@ -157,6 +180,10 @@ final class ProbeModel {
     /// How long after a network change a disconnect is put down to it.
     private let networkChangeGrace = Duration.seconds(60)
     private let pathMonitor = NWPathMonitor()
+    /// Reports from the replayed upstream transport.
+    @ObservationIgnored private lazy var replay = ReplayTracker { [weak self] message in
+        Task { @MainActor in self?.record(.transport, detail: message) }
+    }
     private let signposter = OSSignposter(subsystem: "dev.firebase-swift.BackgroundProbe", category: "Probe")
     private var signpostState: OSSignpostIntervalState?
 
@@ -230,7 +257,7 @@ final class ProbeModel {
         }
         // A name per transport and database, as settings can't change once
         // a database is in use.
-        let key = "\(transport.rawValue) \(databaseURL)"
+        let key = "\(transport.rawValue) \(checks) \(databaseURL)"
         let name = appNames[key] ?? "probe-\(appNames.count)"
         appNames[key] = name
         if let app = FirebaseApp.app(name: name) {
@@ -248,7 +275,8 @@ final class ProbeModel {
         if let emulator = target.emulator {
             database.useEmulator(withHost: emulator.host, port: emulator.port)
         }
-        database.transport = transport.transport
+        database.transport = transport.transport(tracker: replay)
+        database.monitorsConnectivity = checks
         return database
     }
 
@@ -263,6 +291,9 @@ final class ProbeModel {
         inForeground = true
         record(.foreground)
         guard isRunning else { return }
+        if transport == .upstreamURLSession {
+            record(.transport, detail: "on returning: \(replay.snapshot)")
+        }
         Task { await sendNonce(trigger: "foreground") }
     }
 
@@ -313,6 +344,9 @@ final class ProbeModel {
         guard let pending, pending.nonce == nonce else { return }
         self.pending = nil
         record(.timedOut, since: pending.foreground, detail: "No change within \(timeout); the connection didn't recover")
+        if transport == .upstreamURLSession {
+            record(.transport, detail: "on timing out: \(replay.snapshot)")
+        }
     }
 
     private func connectionChanged(_ connected: Bool) {
@@ -354,7 +388,8 @@ final class ProbeModel {
         var event = ProbeEvent(
             transport: transport, scenario: scenario, kind: kind,
             sinceForeground: start.map { (ContinuousClock.now - $0) / .milliseconds(1) },
-            network: network, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, detail: detail
+            network: network, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, checks: checks,
+            detail: detail
         )
         let comment = comment.trimmingCharacters(in: .whitespacesAndNewlines)
         if !comment.isEmpty { event.comment = comment }
@@ -371,8 +406,9 @@ final class ProbeModel {
     // MARK: Summary
 
     struct Summary: Identifiable {
-        var id: String { "\(transport.rawValue)/\(scenario.rawValue)" }
+        var id: String { "\(transport.rawValue)/\(checks)/\(scenario.rawValue)" }
         let transport: ProbeTransport
+        let checks: Bool
         let scenario: ProbeScenario
         let tests: Int
         let medianMilliseconds: Double?
@@ -383,14 +419,17 @@ final class ProbeModel {
 
     /// The foreground tests by transport and scenario.
     var summaries: [Summary] {
-        let groups = Dictionary(grouping: events) { "\($0.transport.rawValue)/\($0.scenario.rawValue)" }
+        let groups = Dictionary(grouping: events) {
+            "\($0.transport.rawValue)/\($0.checks ?? true)/\($0.scenario.rawValue)"
+        }
         return groups.values.compactMap { events -> Summary? in
             guard let first = events.first else { return nil }
             let times = events.filter { $0.kind == .receivedNonce }.compactMap(\.sinceForeground).sorted()
             let timeouts = events.filter { $0.kind == .timedOut }.count
             guard !times.isEmpty || timeouts > 0 else { return nil }
             return Summary(
-                transport: first.transport, scenario: first.scenario, tests: times.count + timeouts,
+                transport: first.transport, checks: first.checks ?? true, scenario: first.scenario,
+                tests: times.count + timeouts,
                 medianMilliseconds: times.isEmpty ? nil : times[times.count / 2], worstMilliseconds: times.last,
                 timeouts: timeouts,
                 spuriousDisconnects: events.filter {
