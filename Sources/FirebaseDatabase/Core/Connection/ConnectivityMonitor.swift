@@ -41,6 +41,9 @@ enum NetworkChange: Sendable, Equatable {
     /// (Wi-Fi, when it's turned off): a connection over it is dead, even if a
     /// POSIX socket doesn't notice.
     case connectionLost
+    /// A usable path after none: an attempt made while offline can hang
+    /// until it times out, so it starts over.
+    case networkReturned
 }
 
 /// The platform's monitor: Network framework paths and app foregrounding on
@@ -71,6 +74,8 @@ var platformConnectivityMonitor: (any ConnectivityMonitor)? {
                         FFLog("I-RDB034014", "Network path changed. Checking the connection")
                     case .connectionLost:
                         FFLog("I-RDB034015", "The network or its interface went away. Reconnecting")
+                    case .networkReturned:
+                        FFLog("I-RDB034016", "The network is back. Reconnecting")
                     }
                     continuation.yield(change)
                 }
@@ -131,7 +136,9 @@ extension NetworkChange {
             return
         }
         // (A usable path that lists no interfaces says nothing about them.)
-        if let preferred, !interfaces.isEmpty, !interfaces.contains(preferred) {
+        if preferred == nil {
+            self = .networkReturned
+        } else if let preferred, !interfaces.isEmpty, !interfaces.contains(preferred) {
             self = .connectionLost
         } else {
             self = .mayHaveChanged

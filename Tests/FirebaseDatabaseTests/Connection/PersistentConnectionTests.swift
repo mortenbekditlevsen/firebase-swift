@@ -267,6 +267,23 @@ struct PersistentConnectionTests {
         shutDown()
     }
 
+    /// An attempt made while offline can hang until the handshake timeout:
+    /// when the network comes back, it starts over. A working connection is
+    /// only checked.
+    @Test func theNetworkComingBackRestartsAnAttempt() async throws {
+        connection.open()
+        let first = try await server.connection(1)
+        connectivity.change(.networkReturned)
+        try await first.waitUntilClosed()
+        let second = try await server.connection(2)
+        second.hello()
+        try await eventually("connected") { delegate.connects == 1 }
+        connectivity.change(.networkReturned)
+        _ = try await second.nextRequest("s")
+        #expect(!second.isClosed)
+        shutDown()
+    }
+
     /// Other changes leave an attempt alone: paths change every second or two
     /// as a network comes up, which would keep restarting a slow handshake.
     @Test func aNetworkChangeLeavesAnAttemptAlone() async throws {

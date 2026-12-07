@@ -493,9 +493,23 @@ What changed:
 - **A lost network replaces the connection at once.** When the path becomes
   unusable, or the interface the previous path preferred is gone (Wi-Fi
   turned off), the connection, or the attempt, is closed without waiting for
-  the check. Other path changes still check the connection.
+  the check. When the network comes back, an attempt still running (made
+  while offline) starts over. Other path changes still check the connection,
+  and leave an attempt alone: paths change every second or two as a network
+  comes up, which would keep restarting a slow handshake.
 - **NIO waits at most a second for `close_notify`** (its default TLS
   configuration's `shutdownTimeout`) when closing a connection, so a dead
   connection is reported after one second instead of five.
 
-The probe ran before these changes; the numbers are the transports' own.
+A second run, on 7 December, had the changes except the restart when the
+network comes back. NIO kept up, except on coming back:
+
+| | NIO before | NIO after | Network.framework | URLSession |
+|---|---|---|---|---|
+| Wi-Fi turned off: disconnect noticed | not in 20 s | 0.7 s | 0.2 s | 0.4 s |
+| Airplane mode on: disconnect noticed | 15.6 s | 1.2 s | 0.1 s | 0.01 s |
+| Airplane mode off: connected again | ~1 s | 11 s | 3 s | 1 s |
+
+The 11 seconds were most likely an attempt made while offline, which path
+changes didn't interrupt. The restart when the network comes back is meant
+for that; it hasn't been on a device yet.

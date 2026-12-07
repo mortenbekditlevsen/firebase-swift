@@ -639,13 +639,17 @@ final class FPersistentConnection {
     ///
     /// A connection (or an attempt) over a network that went away is replaced
     /// at once: it can't work, and a POSIX socket doesn't notice before the
-    /// check would time out.
+    /// check would time out. So is an attempt still running when the network
+    /// comes back: made while offline, it can hang until the handshake timeout.
+    /// (Other changes leave an attempt alone: paths change every second or two
+    /// as a network comes up, which would keep restarting a slow handshake.)
     func networkMayHaveChanged(_ change: NetworkChange = .mayHaveChanged) {
         backoff.reset()
         wake()
         guard let link else { return }
-        if change == .connectionLost {
-            FFLog("I-RDB034062", "The connection's network went away; reconnecting")
+        if change == .connectionLost || (change == .networkReturned && !link.ready) {
+            FFLog("I-RDB034062", change == .connectionLost ? "The connection's network went away; reconnecting"
+                                                           : "The network is back; starting the attempt over")
             closeConnection()
             return
         }

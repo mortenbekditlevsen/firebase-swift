@@ -33,8 +33,8 @@ struct NetworkChangeTests {
         #expect(NetworkChange(from: "en0", to: nil) == .connectionLost)
     }
 
-    @Test func comingBackChecks() {
-        #expect(NetworkChange(from: nil, to: ["en0"]) == .mayHaveChanged)
+    @Test func comingBackRestartsAnAttempt() {
+        #expect(NetworkChange(from: nil, to: ["en0"]) == .networkReturned)
     }
 
     @Test func stayingOfflineIsNoChange() {
@@ -43,7 +43,7 @@ struct NetworkChangeTests {
 
     @Test func aUsablePathWithoutInterfacesChecks() {
         #expect(NetworkChange(from: "en0", to: []) == .mayHaveChanged)
-        #expect(NetworkChange(from: nil, to: []) == .mayHaveChanged)
+        #expect(NetworkChange(from: nil, to: []) == .networkReturned)
     }
 
     @Test func anUpdateOnTheSameInterfaceChecks() {
