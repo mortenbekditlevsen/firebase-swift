@@ -14,7 +14,6 @@
 
 #if os(Android) && AndroidKeystore
   import Android
-  import CFirebaseJNI
   import Foundation
   import Synchronization
 
@@ -135,13 +134,8 @@
       return vm
     }
 
-    /// The device's API level (`ro.build.version.sdk`): android_get_device_api_level() is only
-    /// in the NDK from API 29.
-    private static let deviceAPILevel: Int = {
-      var value = [CChar](repeating: 0, count: Int(PROP_VALUE_MAX))
-      guard __system_property_get("ro.build.version.sdk", &value) > 0 else { return 0 }
-      return Int(String(cString: value)) ?? 0
-    }()
+    /// The device's API level.
+    private static let deviceAPILevel = Int(android_get_device_api_level())
 
     private let vm: UnsafeMutableRawPointer
     /// So that two threads don't both create the key.

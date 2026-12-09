@@ -111,16 +111,7 @@ let package = Package(
     targets: [
         .target(
             name: "FirebaseCore",
-            dependencies: [
-                .target(name: "CFirebaseJNI",
-                        condition: .when(platforms: [.android], traits: [androidKeystoreTrait.name])),
-            ],
             path: "Sources/FirebaseCore"
-        ),
-        // jni.h, for AndroidKeystoreKeychain.
-        .target(
-            name: "CFirebaseJNI",
-            path: "Sources/CFirebaseJNI"
         ),
         .target(
             name: "FirebaseShared",
