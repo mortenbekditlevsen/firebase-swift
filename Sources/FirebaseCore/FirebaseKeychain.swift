@@ -236,13 +236,14 @@ private extension String {
 
     private static func transform(
       _ data: Data, name: String,
-      _ call: (UnsafeMutablePointer<DATA_BLOB>, UnsafeMutablePointer<DATA_BLOB>) -> WindowsBool
+      // WinSDK imports DPAPI's BOOL results as Bool.
+      _ call: (UnsafeMutablePointer<DATA_BLOB>, UnsafeMutablePointer<DATA_BLOB>) -> Bool
     ) throws -> Data {
       var bytes = [UInt8](data)
       return try bytes.withUnsafeMutableBufferPointer { buffer in
         var input = DATA_BLOB(cbData: DWORD(buffer.count), pbData: buffer.baseAddress)
         var output = DATA_BLOB()
-        guard call(&input, &output).boolValue else {
+        guard call(&input, &output) else {
           throw NSError(domain: "com.firebase.keychain", code: Int(GetLastError()),
                         userInfo: [NSLocalizedFailureReasonErrorKey: "\(name) failed"])
         }

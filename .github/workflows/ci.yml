@@ -250,11 +250,16 @@ jobs:
       # The Secret Service keychain against a real one: GNOME Keyring in a
       # D-Bus session, as on a desktop. (The Test step ran without one, so
       # there the default fell back to FileKeychain.)
+      # The container's apt uses archive.ubuntu.com, which is slow from
+      # GitHub's runners (over ten minutes for these): the runners' Azure
+      # mirror isn't.
       - name: Secret Service (libsecret) tests
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
+          sed -i 's|http://archive.ubuntu.com|http://azure.archive.ubuntu.com|' /etc/apt/sources.list.d/ubuntu.sources
           for attempt in 1 2 3; do
-            apt-get update -qq && apt-get install -y -qq dbus dbus-x11 gnome-keyring libsecret-1-0 && break
+            apt-get update -qq &&
+              apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 && break
             sleep 10
           done
           scripts/with-secret-service.sh swift test --skip-build --filter LibsecretKeychainTests 2>&1 | tee libsecret.log
