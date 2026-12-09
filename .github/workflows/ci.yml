@@ -225,6 +225,35 @@ jobs:
           path: .build
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
+  # AndroidKeystoreKeychain with the Android Keystore, which the unit tests
+  # can't reach: they run without a Java VM. The check runs in one, with
+  # app_process, on the oldest Android supported and a recent one (the
+  # Keystore changed in Android 12).
+  android-keystore:
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [28, 34]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # Installs the toolchain and the Swift SDK for Android, and enables KVM.
+      # Its swift-install output is always empty (it reads the toolchain's
+      # root from the wrong step), so the check uses the SWIFT_INSTALLATION
+      # it exports instead.
+      - uses: skiptools/swift-android-action@v2
+        with:
+          swift-version: '6.3'
+          build-package: false
+      - name: Android Keystore check
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          emulator-options: -no-window -noaudio -no-boot-anim -no-snapshot
+          script: SWIFT=$SWIFT_INSTALLATION/bin/swift scripts/android-keystore-check.sh x86_64-unknown-linux-android28
+
   # The oldest Swift supported (the package's tools version) and the newest.
   linux:
     strategy:

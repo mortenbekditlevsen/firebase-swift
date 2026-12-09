@@ -20,9 +20,9 @@ import Synchronization
 ///
 /// Upstream keeps them in the keychain. On Apple platforms this port does too, in upstream's
 /// format, so a switch from the Firebase iOS SDK keeps the user signed in. Elsewhere the default
-/// is the Secret Service on Linux where it's available (`LibsecretKeychain`), and a
-/// `FileKeychain` otherwise. To keep them somewhere else, such as the Android Keystore, set
-/// `FirebaseApp.keychain` before using Auth or App Check.
+/// is the Secret Service on Linux where it's available (`LibsecretKeychain`), the Android Keystore
+/// on Android where it's available (`AndroidKeystoreKeychain`), and a `FileKeychain` otherwise.
+/// To keep them somewhere else, set `FirebaseApp.keychain` before using Auth or App Check.
 ///
 /// Items are identified by `service` and `key`, and by `accessGroup` when it isn't nil (the
 /// `FirebaseOptions.appGroupID`, for sharing between an app and its extensions).
@@ -42,8 +42,8 @@ public protocol FirebaseKeychain: Sendable {
 
 public extension FirebaseApp {
   /// Where Auth and App Check keep their secrets, for every app. Nil, the default, means the
-  /// keychain on Apple platforms, in upstream's format, the Secret Service on Linux where it's
-  /// available, and a `FileKeychain` elsewhere.
+  /// keychain on Apple platforms, in upstream's format, the Secret Service on Linux and the
+  /// Android Keystore on Android where they're available, and a `FileKeychain` elsewhere.
   ///
   /// Set it before the first `Auth.auth()` and before App Check is created (when the app is
   /// configured), as both read it when they're created. Data Auth stored before (in the
@@ -58,10 +58,16 @@ public extension FirebaseApp {
   private static let _keychain = Mutex<(any FirebaseKeychain)?>(nil)
 
   /// The SDKs' keychain where there's no system keychain and the app set none: on Linux the
-  /// Secret Service if it's available (with the `Libsecret` trait), else a `FileKeychain`.
+  /// Secret Service if it's available (with the `Libsecret` trait), on Android the Keystore if
+  /// it's available (with the `AndroidKeystore` trait), else a `FileKeychain`.
   package static var platformKeychain: any FirebaseKeychain {
     #if os(Linux) && Libsecret
       if let keychain = LibsecretKeychain() {
+        return keychain
+      }
+    #endif
+    #if os(Android) && AndroidKeystore
+      if let keychain = AndroidKeystoreKeychain() {
         return keychain
       }
     #endif
@@ -75,15 +81,14 @@ public extension FirebaseApp {
 /// - Linux and Android: in `$XDG_DATA_HOME/firebase/keychain` (`~/.local/share` without it),
 ///   in a directory only the user can open. On Android, set `XDG_DATA_HOME` to the app's files
 ///   directory, which other apps can't read (see the README). The files aren't encrypted, so
-///   anyone who can read the user's files can read them: for more, use libsecret on a desktop,
-///   or the Android Keystore.
+///   anyone who can read the user's files can read them. The defaults are libsecret on a
+///   desktop and the Android Keystore on Android where they're available.
 /// - Windows: in `%LOCALAPPDATA%\Firebase\Keychain`, encrypted for the user with DPAPI
 ///   (`CryptProtectData`), as browsers keep their secrets.
 /// - Apple platforms: in Application Support. The SDKs don't use it there unless the app sets
 ///   it; the keychain is better.
 ///
-/// To encrypt the files another way, pass `encrypt` and `decrypt`: on Android, for example,
-/// with a key in the Android Keystore (see Docs/Keychains.md).
+/// To encrypt the files another way, pass `encrypt` and `decrypt`.
 public struct FileKeychain: FirebaseKeychain {
   /// The directory the items are kept in.
   public let directory: URL

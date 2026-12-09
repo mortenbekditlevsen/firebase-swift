@@ -35,7 +35,7 @@ if reading the user fails when Auth starts, Auth logs the error
 |---|---|---|
 | Apple | The keychain, in upstream's format | Data protection keychain; UserDefaults (Auth) or memory (App Check) for processes that can't use it |
 | Linux | `LibsecretKeychain` where the Secret Service is available, else `FileKeychain` | GNOME Keyring or KWallet; else as on Android |
-| Android | `FileKeychain` | `$XDG_DATA_HOME/firebase/keychain` (`~/.local/share` without it), in a directory only the user can open. Not encrypted |
+| Android | `AndroidKeystoreKeychain` where the process has a Java VM, else `FileKeychain` | `$XDG_DATA_HOME/firebase/android-keystore`, encrypted with a key in the Android Keystore; else `$XDG_DATA_HOME/firebase/keychain` (`~/.local/share` without it), in a directory only the user can open, not encrypted |
 | Windows | `FileKeychain` | `%LOCALAPPDATA%\Firebase\Keychain`, encrypted for the user with DPAPI |
 
 ## Recommendations
@@ -83,76 +83,60 @@ others you use:
 
 ```swift
 .package(url: "https://github.com/mortenbekditlevsen/firebase-swift.git", branch: "main",
-         traits: ["Firestore"])
+         traits: ["Firestore", "AndroidKeystore"])
 ```
 
-### Android: the Android Keystore
+### Android: the Android Keystore (the default)
 
-The Keystore keeps keys in hardware where the device has it, and never hands
-them out. Encrypt the items with a Keystore key and keep them in the default
-`FileKeychain`, which takes `encrypt` and `decrypt` functions for this.
+The Keystore keeps keys in secure hardware where the device has it, and
+never hands them out. With the `AndroidKeystore` trait, on by default, the
+SDKs encrypt their items with a Keystore key (`AndroidKeystoreKeychain`) and
+keep them in the app's files.
 
-On the Kotlin side, a helper with AES-GCM and a key that's created on first
-use:
+- **Nothing to set up on Android 12 (API 31) and later.** The Keystore is
+  used through JNI, from Swift, and the process's Java VM is found with
+  `JNI_GetCreatedJavaVMs`. Before Android 12 it can't be found, so set it
+  before using Auth or App Check, from `JNI_OnLoad` or your JNI bridge:
 
-```kotlin
-object FirebaseKeystore {
-    private const val ALIAS = "firebase-keychain"
+  ```swift
+  @_cdecl("JNI_OnLoad")
+  func JNI_OnLoad(_ vm: UnsafeMutableRawPointer, _ reserved: UnsafeMutableRawPointer?) -> Int32 {
+      AndroidKeystoreKeychain.javaVM = vm
+      return 0x0001_0006 // JNI_VERSION_1_6
+  }
+  ```
 
-    private fun key(): SecretKey {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
-        )
-        return generator.generateKey()
-    }
+- **Checked once per VM:** a key must encrypt and decrypt. Processes without
+  a Java VM, such as executables run from a shell (the unit tests), get the
+  `FileKeychain`.
+- **The key** is a 256-bit AES key with the alias
+  `com.google.firebase.keychain`, created on first use. Items are encrypted
+  with AES-GCM, with the item's service, key and access group authenticated
+  too, so a file copied over another item's doesn't decrypt.
+- **Where:** `$XDG_DATA_HOME/firebase/android-keystore` (set `XDG_DATA_HOME`
+  to the files directory, as for the defaults: see the README's Android
+  section), apart from the `FileKeychain`'s `firebase/keychain`. A user Auth
+  stored there (without the Keystore, or before this release) is moved over
+  and encrypted the first time it's read.
+- **Backups:** Keystore keys don't move to a new device, so restored items
+  can't be decrypted there. They read as missing and are removed, and the
+  user signs in again. To skip restoring them, exclude
+  `files/firebase/android-keystore` from Auto Backup
+  (`dataExtractionRules`/`fullBackupContent`).
+- **Tested** by `scripts/android-keystore-check.sh`, which runs
+  `AndroidKeystoreKeychain` with the Keystore in an emulator's Java VM
+  (`app_process`), on Android 9 and 14 in CI.
 
-    /** The IV (12 bytes), then the ciphertext and tag. */
-    @JvmStatic
-    fun encrypt(plaintext: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        return cipher.iv + cipher.doFinal(plaintext)
-    }
-
-    @JvmStatic
-    fun decrypt(sealed: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, sealed, 0, 12))
-        return cipher.doFinal(sealed, 12, sealed.size - 12)
-    }
-}
-```
-
-On the Swift side, call it through your app's JNI bridge (for example
-swift-java's), and pass the calls to `FileKeychain`:
+To turn it off and keep the items in the `FileKeychain`, leave the trait
+out, as for libsecret above:
 
 ```swift
-FirebaseApp.keychain = FileKeychain(
-    encrypt: { try FirebaseKeystoreBridge.encrypt($0) },
-    decrypt: { try FirebaseKeystoreBridge.decrypt($0) }
-)
+.package(url: "https://github.com/mortenbekditlevsen/firebase-swift.git", branch: "main",
+         traits: ["Firestore", "Libsecret"])
 ```
 
-Things to get right:
-- The calls come from any thread, so the bridge must attach the thread to the
-  JVM (`AttachCurrentThread`) if it isn't already.
-- Set `XDG_DATA_HOME` to the files directory first, as for the defaults (see
-  the README's Android section).
-- Exclude `files/firebase/keychain` from Auto Backup
-  (`dataExtractionRules`/`fullBackupContent`). Keystore keys don't move to a
-  new device, so restored items can't be decrypted there; the user just signs
-  in again, but it's cleaner not to restore them.
-- Jetpack Security's `EncryptedFile` and `EncryptedSharedPreferences` did the
-  same, but are deprecated.
-
-Without this, the default keeps items in the app's private files, which other
-apps can't read, and which Android encrypts at rest with the device's file
-encryption. The Keystore adds protection against someone who can read the
-app's files, such as through a backup or a rooted device.
+Without the Keystore, the `FileKeychain` keeps the items in the app's
+private files, which other apps can't read, and which Android encrypts at
+rest with the device's file encryption. The Keystore adds protection against
+someone who can read the app's files, such as through a backup or a rooted
+device.
