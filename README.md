@@ -295,6 +295,11 @@ connection does, and cancellation must close the connection.
 - **Auth is created on first use.** Upstream creates Auth when the app is
   configured; here the first `Auth.auth()` does. The other SDKs pick up its
   user whenever that happens, so the order doesn't matter.
+- **OAuth sign-in on every platform.** `OAuthProvider` (Microsoft, GitHub,
+  Yahoo…) signs in through a pluggable `AuthWebPresenter`: the system's sign-in
+  sheet on Apple platforms, the default browser on Windows and Linux, and your
+  Custom Tab on Android. Sign in with Apple uses the native sheet on Apple
+  platforms. See [Docs/WebSignIn.md](Docs/WebSignIn.md).
 - **Not ported:** the data collection flag and heartbeats.
 
 ## Android

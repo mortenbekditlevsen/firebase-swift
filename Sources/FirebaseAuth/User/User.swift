@@ -410,6 +410,15 @@ public final class User: UserInfo, Sendable, Codable, Equatable {
         return try await reauthenticate(with: credential)
     }
 #endif
+
+    /// Renews the user's authentication: Sign in with Apple's native sheet on Apple platforms, else Firebase's sign-in
+    /// page, shown by `presenter` (by default `Auth.webPresenter`, or the platform's).
+    @discardableResult
+    public func reauthenticate(with provider: FederatedAuthProvider,
+                     presenter: (any AuthWebPresenter)? = nil) async throws -> AuthDataResult {
+        let credential = try await provider.credential(presenter: presenter)
+        return try await reauthenticate(with: credential)
+    }
     
     /** @fn getIDTokenWithCompletion:
      @brief Retrieves the Firebase authentication token, possibly refreshing it if it has expired.
@@ -615,6 +624,15 @@ public final class User: UserInfo, Sendable, Codable, Equatable {
         return try await link(with: credential)
     }
 #endif
+
+    /// Links the user to the provider: Sign in with Apple's native sheet on Apple platforms, else Firebase's sign-in
+    /// page, shown by `presenter` (by default `Auth.webPresenter`, or the platform's).
+    @discardableResult
+    public func link(with provider: FederatedAuthProvider,
+                     presenter: (any AuthWebPresenter)? = nil) async throws -> AuthDataResult {
+        let credential = try await provider.credential(presenter: presenter)
+        return try await link(with: credential)
+    }
     
     /** @fn unlinkFromProvider:completion:
      @brief Disassociates a user account from a third-party identity provider with this user.

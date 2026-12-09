@@ -27,4 +27,8 @@ import Foundation
     @MainActor
     func credential(with uiDelegate: AuthUIDelegate?) async throws -> AuthCredential
   #endif
+
+  /// Gets a credential: Sign in with Apple's native sheet on Apple platforms, else Firebase's
+  /// sign-in page, shown by `presenter` (by default `Auth.webPresenter`, or the platform's).
+  func credential(presenter: (any AuthWebPresenter)?) async throws -> AuthCredential
 }

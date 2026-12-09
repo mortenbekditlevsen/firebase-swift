@@ -454,6 +454,15 @@ extension Auth: AuthInterop {
     }
   #endif // iOS
 
+  /// Signs in with the provider: Sign in with Apple's native sheet on Apple platforms, else
+  /// Firebase's sign-in page, shown by `presenter` (by default `webPresenter`, or the platform's
+  /// default: see `AuthWebPresenter`).
+  public func signIn(with provider: FederatedAuthProvider,
+                     presenter: (any AuthWebPresenter)? = nil) async throws -> AuthDataResult {
+    let credential = try await provider.credential(presenter: presenter)
+    return try await signIn(with: credential)
+  }
+
   /** @fn signInWithCredential:completion:
    @brief Asynchronously signs in to Firebase with the given 3rd-party credentials (e.g. a Facebook
    login Access Token, a Google ID Token/Access Token pair, etc.) and returns additional
@@ -1248,9 +1257,54 @@ extension Auth: AuthInterop {
     /// returns `true` for.
     @MainActor
     public func canHandle(_ url: URL) -> Bool {
-      authURLPresenter.canHandle(url: url)
+      authURLPresenter.canHandle(url: url) || PendingWebCallbacks.shared.handle(url)
+    }
+  #else
+    /// Whether the URL is for `Auth`: the callback from Firebase's sign-in page that a
+    /// `SystemBrowserPresenter` is waiting for. Pass the URLs the app is opened with here, and
+    /// ignore the ones it returns `true` for.
+    public func canHandle(_ url: URL) -> Bool {
+      PendingWebCallbacks.shared.handle(url)
     }
   #endif
+
+  /// Shows Firebase's sign-in page for `OAuthProvider`s (see `AuthWebPresenter`). Nil, the
+  /// default, means `WebAuthenticationSessionPresenter` on iOS, macOS and Mac Catalyst,
+  /// `SystemBrowserPresenter` on Windows and Linux, and none elsewhere (Android: set one).
+  public var webPresenter: (any AuthWebPresenter)? {
+    get { _state.withLock { $0.webPresenter } }
+    set { _state.withLock { $0.webPresenter = newValue } }
+  }
+
+  /// How Firebase's sign-in page identifies the app. Nil, the default, means a URL scheme for
+  /// the bundle ID (`FirebaseOptions.bundleID`, or the process name without one). On Android,
+  /// set `.android(packageName:sha1Certificate:)`.
+  public var webAppIdentity: AuthWebAppIdentity? {
+    get { _state.withLock { $0.webAppIdentity } }
+    set { _state.withLock { $0.webAppIdentity = newValue } }
+  }
+
+  /// The default `webPresenter`.
+  static var platformWebPresenter: (any AuthWebPresenter)? {
+    #if canImport(AuthenticationServices) && (os(iOS) || os(macOS) || os(visionOS))
+      return WebAuthenticationSessionPresenter()
+    #elseif os(Windows) || os(Linux)
+      return SystemBrowserPresenter()
+    #else
+      return nil
+    #endif
+  }
+
+  /// The default `webAppIdentity`: none on Android, where the signing certificate is needed.
+  static func platformWebAppIdentity(for auth: Auth) -> AuthWebAppIdentity? {
+    #if os(Android)
+      return nil
+    #else
+      let bundleID = auth.app?.options.bundleID ?? ""
+      return .urlScheme(appIdentifier: bundleID.isEmpty
+        ? ProcessInfo.processInfo.processName : bundleID)
+    #endif
+  }
 
   // TODO: Need to manage breaking change for
   // const NSNotificationName FIRAuthStateDidChangeNotification = @"FIRAuthStateDidChangeNotification";
@@ -1933,6 +1987,8 @@ extension Auth: AuthInterop {
     var requestConfiguration: AuthRequestConfiguration
     var currentUser: User?
     var languageCode: String?
+    var webPresenter: (any AuthWebPresenter)?
+    var webAppIdentity: AuthWebAppIdentity?
     var settings: AuthSettings?
     var userAccessGroup: String?
     var shareAuthStateAcrossDevices: Bool = false
