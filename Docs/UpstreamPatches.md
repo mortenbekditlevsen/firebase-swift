@@ -150,10 +150,12 @@ own `AppCheckCore` module). `grep -rn "firebase-swift:"
 Sources/FirebaseAppCheck/AppCheckCore` lists the changes:
 
 - **No GoogleUtilities.** The token and App Attest artifact go to an
-  `AppCheckKeychain` instead of `GULKeychainStorage`: on Apple platforms
+  `AppCheckKeychain` (FirebaseCore's `FirebaseKeychain`, which Auth uses
+  too) instead of `GULKeychainStorage`: on Apple platforms
   `AppCheckSystemKeychain` by default, which stores the items as
-  `GULKeychainStorage` does, or the app's own, passed to
-  `AppCheck.setAppCheckProviderFactory(_:keychain:)` (required elsewhere).
+  `GULKeychainStorage` does, and a `FileKeychain` elsewhere, unless the app
+  sets `FirebaseApp.keychain` or passes one to
+  `AppCheck.setAppCheckProviderFactory(_:keychain:)`.
   The storages archive the objects themselves, as `GULKeychainStorage` did,
   so the stored bytes are the same. Processes that can't use the data
   protection keychain (unsigned macOS tools) keep the items in memory, where

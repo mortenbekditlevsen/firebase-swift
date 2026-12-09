@@ -12,26 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import FirebaseCore
 import Foundation
 
-/// Secure storage for what App Check keeps between launches: the cached App Check token and, with
-/// `AppAttestProvider`, the App Attest artifact. Both are secrets.
+/// Where App Check keeps its token and, with `AppAttestProvider`, the App Attest artifact: a
+/// `FirebaseKeychain`, the storage Auth uses too.
 ///
-/// Upstream stores them in the keychain. On Apple platforms this port does too, with
-/// `AppCheckSystemKeychain`, unless the app passes its own storage to
-/// `AppCheck.setAppCheckProviderFactory(_:keychain:)`. Elsewhere the app must pass one, for
-/// example backed by libsecret on Linux.
-///
-/// Items are identified by `service` and `key`, and by `accessGroup` when it isn't nil (the
-/// `FirebaseOptions.appGroupID`, for sharing between an app and its extensions).
-public protocol AppCheckKeychain: Sendable {
-  /// Returns the stored data, or nil if there's none.
-  func data(forKey key: String, service: String, accessGroup: String?) async throws -> Data?
-
-  /// Stores data, replacing any stored before.
-  func setData(_ data: Data, forKey key: String, service: String,
-               accessGroup: String?) async throws
-
-  /// Removes stored data. Removing data that isn't there isn't an error.
-  func removeData(forKey key: String, service: String, accessGroup: String?) async throws
-}
+/// By default App Check uses `FirebaseApp.keychain`: the keychain on Apple platforms
+/// (`AppCheckSystemKeychain`, in upstream's format) and a `FileKeychain` elsewhere, unless the app
+/// sets its own. `AppCheck.setAppCheckProviderFactory(_:keychain:)` sets App Check's alone.
+public typealias AppCheckKeychain = FirebaseKeychain

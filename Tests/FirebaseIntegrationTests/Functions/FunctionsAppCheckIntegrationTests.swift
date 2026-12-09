@@ -141,16 +141,16 @@ private final class InMemoryKeychain: AppCheckKeychain {
     "\(service)|\(accessGroup ?? "")|\(key)"
   }
 
-  func data(forKey key: String, service: String, accessGroup: String?) async throws -> Data? {
+  func data(forKey key: String, service: String, accessGroup: String?) throws -> Data? {
     items.withLock { $0[self.key(key, service, accessGroup)] }
   }
 
   func setData(_ data: Data, forKey key: String, service: String,
-               accessGroup: String?) async throws {
+               accessGroup: String?) throws {
     items.withLock { $0[self.key(key, service, accessGroup)] = data }
   }
 
-  func removeData(forKey key: String, service: String, accessGroup: String?) async throws {
+  func removeData(forKey key: String, service: String, accessGroup: String?) throws {
     _ = items.withLock { $0.removeValue(forKey: self.key(key, service, accessGroup)) }
   }
 }

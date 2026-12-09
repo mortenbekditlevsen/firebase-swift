@@ -124,24 +124,41 @@ AppCheck.setAppCheckProviderFactory(AppAttestProviderFactory())
 FirebaseApp.configure()
 ```
 
-App Check keeps its token (and App Attest's key artifact) between launches.
-On Apple platforms it uses the keychain, as upstream does
-(`AppCheckSystemKeychain`): the items are upstream's, so tokens survive a
-switch from the official SDK. Processes that can't use the data protection
-keychain, such as unsigned command line tools on macOS, keep them in memory
-instead (upstream fails to get tokens there).
-
-Elsewhere, or to store them somewhere else, pass your own `AppCheckKeychain`,
-three async methods that get, set and remove `Data` by service, key and
-access group, backed by libsecret or a protected file on Linux, or memory if
-you don't need tokens to outlive the process:
-
-```swift
-AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory(), keychain: MyKeychain())
-```
+App Check keeps its token (and App Attest's key artifact) between launches,
+where Auth keeps its user: see [Keeping secrets](#keeping-secrets). On Apple
+platforms processes that can't use the data protection keychain, such as
+unsigned command line tools on macOS, keep the token in memory instead
+(upstream fails to get tokens there). To keep App Check's somewhere of its
+own, pass `setAppCheckProviderFactory(_:keychain:)` a `FirebaseKeychain`.
 
 Upstream also sets a default factory when the module loads; here App Check
 is off until you call `setAppCheckProviderFactory`.
+
+## Keeping secrets
+
+Auth keeps the signed-in user (with its refresh token) between launches, and
+App Check its token. On Apple platforms they're in the keychain, in
+upstream's format, so a switch from the official SDK keeps the user signed
+in. Elsewhere they're in a `FileKeychain`: a file per item, in
+`$XDG_DATA_HOME/firebase/keychain` on Linux and Android (in a directory only
+the user can open, not encrypted), and in `%LOCALAPPDATA%\Firebase\Keychain`
+on Windows, encrypted for the user with DPAPI.
+
+To keep them somewhere else, set `FirebaseApp.keychain` to a
+`FirebaseKeychain` (three methods that get, set and remove `Data` by key,
+service and access group) before the first `Auth.auth()` and before
+configuring the app:
+
+```swift
+FirebaseApp.keychain = MyKeychain()
+FirebaseApp.configure()
+```
+
+What Auth stored before, in the keychain or (on Linux and Android, before this
+release) in UserDefaults, is moved over when it's first read, so users stay
+signed in. [Docs/Keychains.md](Docs/Keychains.md) recommends a keychain for
+each platform: libsecret on Linux desktops, the default on Windows, and the
+Android Keystore.
 
 ## Realtime Database
 
@@ -300,8 +317,9 @@ Build with the [Swift SDK for Android](https://www.swift.org/documentation/artic
 look up an app's storage directories, so set these before using Firebase:
 
 - `XDG_DATA_HOME` to the app's files directory (`Context.getFilesDir()`). Auth
-  keeps the signed-in user there, and Firestore and Realtime Database their
-  caches.
+  keeps the signed-in user there and App Check its token (see
+  [Keeping secrets](#keeping-secrets)), and Firestore and Realtime Database
+  their caches.
 - `TMPDIR` to the app's cache directory (`Context.getCacheDir()`).
 
 `google-services.json` is compiled into Android resources and can't be read as
