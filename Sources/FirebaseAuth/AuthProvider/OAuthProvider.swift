@@ -72,15 +72,12 @@ public struct OAuthProvider: FederatedAuthProvider, Sendable {
       @return An instance of `OAuthProvider` corresponding to the specified provider ID.
    */
    public init(providerID: String, auth: Auth = Auth.auth()) {
-    if auth.requestConfiguration.emulatorHostAndPort == nil {
-      if providerID == FacebookAuthProvider.id {
-        fatalError("Sign in with Facebook is not supported via generic IDP; the Facebook TOS " +
-          "dictate that you must use the Facebook iOS SDK for Facebook login.")
-      }
-      if providerID == AuthProviderID.apple.rawValue {
-        fatalError("Sign in with Apple is not supported via generic IDP; You must use the Apple SDK" +
-          " for Sign in with Apple.")
-      }
+    // Sign in with Apple is allowed: on Apple platforms it signs in with the native sheet,
+    // elsewhere through the web page.
+    if auth.requestConfiguration.emulatorHostAndPort == nil,
+       providerID == FacebookAuthProvider.id {
+      fatalError("Sign in with Facebook is not supported via generic IDP; the Facebook TOS " +
+        "dictate that you must use the Facebook iOS SDK for Facebook login.")
     }
     self.auth = auth
     self.providerID = providerID
@@ -169,6 +166,9 @@ public struct OAuthProvider: FederatedAuthProvider, Sendable {
     /// - Parameter uiDelegate: An optional UI delegate used to present the mobile web flow.
     @MainActor
     public func credential(with uiDelegate: AuthUIDelegate?) async throws -> AuthCredential {
+      if providerID == AuthProviderID.apple.rawValue {
+        return try await AppleSignInSheet.credential(scopes: scopes)
+      }
       guard AuthWebUtils.isCallbackSchemeRegistered(forCustomURLScheme: callbackScheme,
                                                     urlTypes: auth.mainBundleUrlTypes ?? []) else {
         fatalError(
@@ -177,8 +177,10 @@ public struct OAuthProvider: FederatedAuthProvider, Sendable {
       }
       let eventID = AuthWebUtils.randomString(withLength: 43)
       let sessionID = AuthWebUtils.randomString(withLength: 43)
+      let identity = AuthWebAppIdentity.urlScheme(appIdentifier: Bundle.main.bundleIdentifier ?? "")
       guard let headfulLiteURL = try await getHeadfulLiteUrl(eventID: eventID,
-                                                            sessionID: sessionID) else {
+                                                            sessionID: sessionID,
+                                                            identity: identity) else {
         throw AuthErrorUtils.webSignInUserInteractionFailure(reason: "Invalid sign-in URL")
       }
       let callbackScheme = self.callbackScheme
@@ -205,6 +207,48 @@ public struct OAuthProvider: FederatedAuthProvider, Sendable {
                              OAuthResponseURLString: oAuthResponseURLString)
     }
   #endif
+
+  /// Gets a credential by showing Firebase's sign-in page for the provider with `presenter`, or
+  /// with `Auth.webPresenter`, or with the platform's default (see `AuthWebPresenter`).
+  ///
+  /// Sign in with Apple uses the native sheet on Apple platforms instead.
+  public func credential(presenter: (any AuthWebPresenter)? = nil) async throws
+    -> AuthCredential {
+    #if canImport(AuthenticationServices) && (os(iOS) || os(macOS) || os(tvOS) || os(visionOS))
+      if providerID == AuthProviderID.apple.rawValue {
+        return try await AppleSignInSheet.credential(scopes: scopes)
+      }
+    #endif
+    guard let presenter = presenter ?? auth.webPresenter ?? Auth.platformWebPresenter else {
+      throw AuthErrorUtils.webSignInUserInteractionFailure(
+        reason: "No AuthWebPresenter: set Auth.webPresenter, as there's no default on this platform"
+      )
+    }
+    guard let identity = auth.webAppIdentity ?? Auth.platformWebAppIdentity(for: auth) else {
+      throw AuthErrorUtils.webSignInUserInteractionFailure(
+        reason: "No AuthWebAppIdentity: set Auth.webAppIdentity, as it can't be found on this platform"
+      )
+    }
+    let eventID = AuthWebUtils.randomString(withLength: 43)
+    let sessionID = AuthWebUtils.randomString(withLength: 43)
+    guard let url = try await getHeadfulLiteUrl(eventID: eventID, sessionID: sessionID,
+                                                identity: identity) else {
+      throw AuthErrorUtils.webSignInUserInteractionFailure(reason: "Invalid sign-in URL")
+    }
+    let callbackScheme = identity.callbackScheme(
+      clientIDScheme: usingClientIDScheme ? callbackScheme : nil,
+      appID: auth.app?.options.googleAppID ?? ""
+    )
+    let callbackURL = try await presenter.present(url, callbackScheme: callbackScheme)
+    guard let callback = AuthWebCallback(callbackURL, callbackScheme: callbackScheme) else {
+      throw AuthErrorUtils.webSignInUserInteractionFailure(
+        reason: "Unexpected callback URL: \(callbackURL.scheme ?? "")://\(callbackURL.host ?? "")"
+      )
+    }
+    let response = try callback.response(eventID: eventID, authType: "signInWithRedirect")
+    return OAuthCredential(withProviderID: providerID, sessionID: sessionID,
+                           OAuthResponseURLString: response)
+  }
 
   /** @fn appleCredentialWithIDToken:rawNonce:fullName:
    *  @brief Creates an `AuthCredential` for the Sign in with Apple OAuth 2 provider identified by ID
@@ -269,10 +313,10 @@ public struct OAuthProvider: FederatedAuthProvider, Sendable {
           has been encountered.
    */
   private func getHeadfulLiteUrl(eventID: String,
-                                 sessionID: String) async throws -> URL? {
+                                 sessionID: String,
+                                 identity: AuthWebAppIdentity) async throws -> URL? {
       let authDomain = try await AuthWebUtils
           .fetchAuthDomain(withRequestConfiguration: auth.requestConfiguration)
-      let bundleID = Bundle.main.bundleIdentifier
       let clientID = auth.app?.options.clientID
       let appID = auth.app?.options.googleAppID
       let apiKey = auth.requestConfiguration.apiKey
@@ -283,20 +327,12 @@ public struct OAuthProvider: FederatedAuthProvider, Sendable {
         // parameters can contain '&' and '='.
         var queryItems = [URLQueryItem(name: "apiKey", value: apiKey),
                           URLQueryItem(name: "authType", value: "signInWithRedirect"),
-                          URLQueryItem(name: "ibi", value: bundleID ?? ""),
                           URLQueryItem(name: "sessionId", value: hash(forString: sessionID)),
                           URLQueryItem(name: "v", value: AuthBackend.authUserAgent()),
                           URLQueryItem(name: "eventId", value: eventID),
                           URLQueryItem(name: "providerId", value: providerID)]
-        if usingClientIDScheme {
-          if let clientID {
-            queryItems.append(URLQueryItem(name: "clientId", value: clientID))
-          }
-        } else {
-          if let appID {
-            queryItems.append(URLQueryItem(name: "appId", value: appID))
-          }
-        }
+        queryItems += Self.identityQueryItems(identity, clientID: usingClientIDScheme ? clientID : nil,
+                                              appID: appID)
         if let tenantID {
           queryItems.append(URLQueryItem(name: "tid", value: tenantID))
         }
@@ -339,6 +375,31 @@ public struct OAuthProvider: FederatedAuthProvider, Sendable {
           components?.fragment = appCheckTokenFragment
         }
       return components?.url
+  }
+
+  /// How the page identifies the app, which decides where it sends the user back:
+  /// - URL schemes: `ibi` (any identifier; the page checks the client ID or app ID) and the
+  ///   OAuth client ID (when its reversed form is the scheme) or else the Firebase app ID.
+  /// - Android: `apn` and `sha1Cert`, which the page checks against the project's Android apps,
+  ///   and `publicKey`, whose presence makes the page open the app's `genericidp` activity
+  ///   (without encrypting the result) rather than going through Google Play services.
+  static func identityQueryItems(_ identity: AuthWebAppIdentity, clientID: String?,
+                                 appID: String?) -> [URLQueryItem] {
+    switch identity {
+    case let .urlScheme(appIdentifier):
+      var items = [URLQueryItem(name: "ibi", value: appIdentifier)]
+      if let clientID {
+        items.append(URLQueryItem(name: "clientId", value: clientID))
+      } else if let appID {
+        items.append(URLQueryItem(name: "appId", value: appID))
+      }
+      return items
+    case let .android(packageName, sha1Certificate):
+      let sha1 = sha1Certificate.replacingOccurrences(of: ":", with: "").lowercased()
+      return [URLQueryItem(name: "apn", value: packageName),
+              URLQueryItem(name: "sha1Cert", value: sha1),
+              URLQueryItem(name: "publicKey", value: "unused")]
+    }
   }
 
   /** @fn hashforString:
