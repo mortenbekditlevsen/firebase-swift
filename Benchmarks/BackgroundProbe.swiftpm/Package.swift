@@ -46,7 +46,10 @@ let package = Package(
                 .product(name: "FirebaseCore", package: "firebase-swift"),
                 .product(name: "FirebaseDatabase", package: "firebase-swift"),
             ],
-            path: "Sources"
+            path: "Sources",
+            // The app embeds the Swift back-deployment libraries (Span's, for
+            // iOS before 26) in Frameworks, but its runpaths miss that folder.
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/Frameworks"])]
         ),
     ]
 )
