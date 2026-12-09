@@ -444,6 +444,73 @@ p50):
 With keys in order, parsing is 1.3× JSONSerialization, building the nodes
 included, so it's no longer on the list.
 
-## Open
+## On a device
 
-- **The device study** (the background probe, P7) isn't in yet.
+On loopback, the three transports on Apple platforms are about as fast as
+each other. What sets them apart is backgrounding and network changes, which
+the background probe
+([Benchmarks/BackgroundProbe.swiftpm](../Benchmarks/BackgroundProbe.swiftpm/README.md))
+measures on a phone. On each return to the foreground, and on each network
+change, it writes a value over REST and times how long the connection takes
+to deliver it. The run here is from an iPhone on 4 and 5 December 2026, over
+Wi-Fi and cellular, against a real database: 70 tests, 1–3 per transport and
+scenario. (The log isn't in the repository.)
+
+Returning to the foreground, all three delivered every change, and none
+reported a disconnect while the app was open. A connection that died in the
+background was noticed on the return and replaced in about 100 ms, so
+upstream's dead-but-connected problem (#14188, #13877, #13855) didn't show.
+
+| Back in the foreground after | NIO (POSIX) | Network.framework | URLSession |
+|---|---:|---:|---:|
+| 30 s | 359 ms | 361 ms | 367 ms |
+| 30 s, Low Power Mode | 366 ms | 369 ms | 365 ms |
+| 10 min, screen off | 428 ms | 379 ms | 353 ms |
+| 5 min | 374 ms | 356 ms | 901 ms |
+| 30 min | 428 ms | 355 ms | 356 ms |
+| 8.7 hours (overnight) | | 400 ms | |
+
+Network changes with the app open are where NIO on POSIX sockets fell
+behind. A socket stays on the interface it was opened on, and nothing tells
+it the interface went away. Network.framework and URLSession end such a
+connection themselves.
+
+| | NIO (POSIX) | Network.framework | URLSession |
+|---|---|---|---|
+| Wi-Fi turned off (to cellular) | nothing after 20 s, still "connected" | 907 ms | 969 ms |
+| Wi-Fi turned on (from cellular) | 190–620 ms | 170–550 ms | 170–510 ms |
+| Airplane mode on: disconnect noticed | 15.6 s | 0.1 s | 0–0.7 s |
+| Airplane mode off: connected again | ~1 s | ~3 s | ~2 s |
+
+The 15.6 seconds were the connection check after a path change (10 s
+without an answer) plus swift-nio-ssl's wait for the server's `close_notify`
+when closing (5 s). Twice, NIO started a few seconds after Wi-Fi came back
+didn't connect in 10–14 seconds. That couldn't be pinned down from the log.
+
+What changed:
+- **Network.framework (`NIOTSDatabaseTransport`) is the default on iOS, tvOS
+  and visionOS.** NIO stays the default on macOS, Linux and Android.
+- **A lost network replaces the connection at once.** When the path becomes
+  unusable, or the interface the previous path preferred is gone (Wi-Fi
+  turned off), the connection, or the attempt, is closed without waiting for
+  the check. When the network comes back, an attempt still running (made
+  while offline) starts over. Other path changes still check the connection,
+  and leave an attempt alone: paths change every second or two as a network
+  comes up, which would keep restarting a slow handshake.
+- **NIO waits at most a second for `close_notify`** (its default TLS
+  configuration's `shutdownTimeout`) when closing a connection, so a dead
+  connection is reported after one second instead of five.
+
+A second run, on 7 December, had the changes except the restart when the
+network comes back. NIO kept up, except on coming back:
+
+| | NIO before | NIO after | Network.framework | URLSession |
+|---|---|---|---|---|
+| Wi-Fi turned off: disconnect noticed | not in 20 s | 0.7 s | 0.2 s | 0.4 s |
+| Airplane mode on: disconnect noticed | 15.6 s | 1.2 s | 0.1 s | 0.01 s |
+| Airplane mode off: connected again | ~1 s | 11 s | 3 s | 1 s |
+
+The 11 seconds were most likely an attempt made while offline, which path
+changes didn't interrupt. With the restart when the network comes back, a
+third run (one test) had NIO connected again 5 seconds after Wi-Fi
+returned, and disconnected as soon as the path went offline.

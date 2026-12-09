@@ -15,6 +15,7 @@ they can't be linked into one binary. There are separate packages instead:
 | `FirestorePort` | `bench-firestore-port`: the Firestore scenarios against this repository's Firestore. Apart from `Port`, so that the Database benchmarks don't build Firestore's C++ dependencies. |
 | `FirestoreUpstream` | `bench-firestore-upstream`: the Firestore scenarios against upstream's Firestore, built from source (macOS). |
 | `BackgroundProbe.swiftpm` | An iOS app for a device: how each transport copes with backgrounding and network changes ([README](BackgroundProbe.swiftpm/README.md)). |
+| `UpstreamProbe.swiftpm` | The same app with firebase-ios-sdk's Database (11.8.0 or 13.2.0), for upstream #14188 ([README](BackgroundProbe.swiftpm/README.md#firebase-ios-sdk-itself-upstreamprobe)). |
 
 ## Running
 
@@ -97,8 +98,10 @@ On a Mac's loopback all three transports load and stream about equally
 fast (`results/360802cd-p7-transports.jsonl`): Network.framework and
 URLSession use more CPU per message (S4a: about 280–310 ms against NIO's
 190). Loopback says nothing about backgrounding or network changes, which
-is what decides the default on iOS; the background probe measures those on
-a device.
+is what decides the default on iOS. The background probe measures those on
+a device: Network.framework handled them best, so it's the default on iOS,
+tvOS and visionOS (see "On a device" in
+[Docs/DatabasePerformance.md](../Docs/DatabasePerformance.md#on-a-device)).
 
 ## Notes
 
