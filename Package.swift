@@ -13,6 +13,23 @@ let firestoreTrait = Trait(
   description: "Enables Firestore support and its underlying dependencies (gRPC, Abseil)."
 )
 
+/// swift-nio. On Windows, 2.105.2 with Windows fixes, until a release has
+/// them: casts in CNIOWindows.h, so modules with C++ interop can import NIO
+/// (apple/swift-nio#3801), and would-block from the socket calls
+/// (apple/swift-nio#3708, and #3800 for reads). See Docs/UpstreamPatches.md.
+///
+/// Elsewhere Apple's, which swift-nio-ssl and swift-nio-transport-services
+/// depend on: two packages named swift-nio in one graph make SwiftPM warn of
+/// conflicting identities, which it will make an error. (The manifest sees
+/// the host, so a build for Windows from another host gets Apple's.)
+#if os(Windows)
+let swiftNIO: Package.Dependency = .package(
+    url: "https://github.com/mortenbekditlevsen/swift-nio.git", branch: "windows-2.105.2"
+)
+#else
+let swiftNIO: Package.Dependency = .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.2")
+#endif
+
 let package = Package(
     name: "firebase-swift",
     platforms: [
@@ -45,12 +62,7 @@ let package = Package(
             traits: ["UnstableSortedCollections"]
         ),
         .package(url: "https://github.com/apple/swift-atomics.git", from: "1.2.0"),
-        // 2.105.2 with Windows fixes, until a release has them: casts in
-        // CNIOWindows.h, so modules with C++ interop can import NIO
-        // (apple/swift-nio#3801), and would-block from the socket calls
-        // (apple/swift-nio#3708, and #3800 for reads). See
-        // Docs/UpstreamPatches.md.
-        .package(url: "https://github.com/mortenbekditlevsen/swift-nio.git", branch: "windows-2.105.2"),
+        swiftNIO,
         // 2.37.3: builds with recent Windows SDKs (10.0.26100).
         .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.37.3"),
         .package(url: "https://github.com/apple/swift-nio-transport-services.git", from: "1.21.0"),

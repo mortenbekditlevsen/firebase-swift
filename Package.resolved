@@ -1,5 +1,5 @@
 {
-  "originHash" : "cc511032dbc9a3f433784d0ea9d76afa322d8cd5c4091f2d2835dda0d6e6a7c1",
+  "originHash" : "d95b36d213b1701ce8ad8ae518f348f29196f1d4b22f8ff9dbf5372b516a5ea7",
   "pins" : [
     {
       "identity" : "abseil-cpp-swiftpm",
@@ -16,7 +16,7 @@
       "location" : "https://github.com/mortenbekditlevsen/boringSSL-SwiftPM.git",
       "state" : {
         "branch" : "windows-0.41.0",
-        "revision" : "cd579628d8d49b668902591fa04491254603ff09"
+        "revision" : "0b7e92623de8e958dd40afb364efcffe0e1c388c"
       }
     },
     {
@@ -94,10 +94,10 @@
     {
       "identity" : "swift-nio",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/mortenbekditlevsen/swift-nio.git",
+      "location" : "https://github.com/apple/swift-nio.git",
       "state" : {
-        "branch" : "windows-2.105.2",
-        "revision" : "7704c739c8fc8b2cc77b8c2dfdf666af5178fe6b"
+        "revision" : "7b21dca05cdb80b9806b3000ccc375d3306544e5",
+        "version" : "2.105.3"
       }
     },
     {
