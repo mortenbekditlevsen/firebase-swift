@@ -88,7 +88,8 @@ public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
 
   /// Set an instance of a Firebase App Check provider factory. Tokens are stored in
   /// `FirebaseApp.keychain`: by default the keychain on Apple platforms
-  /// (`AppCheckSystemKeychain`), as upstream stores them, and a `FileKeychain` elsewhere.
+  /// (`AppCheckSystemKeychain`), as upstream stores them, the Secret Service on Linux and the
+  /// Android Keystore on Android where they're available, and a `FileKeychain` elsewhere.
   /// - Parameter factory: An instance of a Firebase App Check provider factory.
   public static func setAppCheckProviderFactory(_ factory: (any AppCheckProviderFactory)?) {
     setConfiguration(Configuration(providerFactory: factory, keychain: nil))

@@ -141,11 +141,14 @@ App Check its token. On Apple platforms they're in the keychain, in
 upstream's format, so a switch from the official SDK keeps the user signed
 in. On Linux they're in the Secret Service (GNOME Keyring, KWallet) where
 it's available, through libsecret, which is loaded at run time, so nothing is
-needed to build (the `Libsecret` trait, on by default). Elsewhere they're in a
-`FileKeychain`: a file per item, in `$XDG_DATA_HOME/firebase/keychain` on
-Linux and Android (in a directory only the user can open, not encrypted), and
-in `%LOCALAPPDATA%\Firebase\Keychain` on Windows, encrypted for the user with
-DPAPI.
+needed to build (the `Libsecret` trait, on by default). On Android they're
+encrypted with a key in the Android Keystore, through JNI, in
+`$XDG_DATA_HOME/firebase/android-keystore` (the `AndroidKeystore` trait, on by
+default; before Android 12, set `AndroidKeystoreKeychain.javaVM`). Elsewhere
+they're in a `FileKeychain`: a file per item, in
+`$XDG_DATA_HOME/firebase/keychain` on Linux and Android (in a directory only
+the user can open, not encrypted), and in `%LOCALAPPDATA%\Firebase\Keychain` on
+Windows, encrypted for the user with DPAPI.
 
 To keep them somewhere else, set `FirebaseApp.keychain` to a
 `FirebaseKeychain` (three methods that get, set and remove `Data` by key,
@@ -159,9 +162,8 @@ FirebaseApp.configure()
 
 What Auth stored before, in the keychain or (on Linux and Android, before this
 release) in UserDefaults, is moved over when it's first read, so users stay
-signed in. [Docs/Keychains.md](Docs/Keychains.md) has the details, how to turn
-the Secret Service off, and a recommendation for Android: encrypting with a
-key in the Android Keystore.
+signed in. [Docs/Keychains.md](Docs/Keychains.md) has the details, and how to
+turn the Secret Service and the Android Keystore off.
 
 ## Realtime Database
 
@@ -324,6 +326,9 @@ look up an app's storage directories, so set these before using Firebase:
   [Keeping secrets](#keeping-secrets)), and Firestore and Realtime Database
   their caches.
 - `TMPDIR` to the app's cache directory (`Context.getCacheDir()`).
+- Before Android 12 (API 31), `AndroidKeystoreKeychain.javaVM` to the
+  process's `JavaVM *` (from `JNI_OnLoad` or your JNI bridge), so that Auth and
+  App Check can encrypt with the Android Keystore. Later versions find it.
 
 `google-services.json` is compiled into Android resources and can't be read as
 a file at run time. Pass its contents in `FIREBASE_OPTIONS`, or copy it to the

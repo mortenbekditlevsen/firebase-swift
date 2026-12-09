@@ -19,6 +19,7 @@ import Foundation
 /// `FirebaseKeychain`, the storage Auth uses too.
 ///
 /// By default App Check uses `FirebaseApp.keychain`: the keychain on Apple platforms
-/// (`AppCheckSystemKeychain`, in upstream's format) and a `FileKeychain` elsewhere, unless the app
+/// (`AppCheckSystemKeychain`, in upstream's format), the Secret Service on Linux and the Android
+/// Keystore on Android where they're available, and a `FileKeychain` elsewhere, unless the app
 /// sets its own. `AppCheck.setAppCheckProviderFactory(_:keychain:)` sets App Check's alone.
 public typealias AppCheckKeychain = FirebaseKeychain
