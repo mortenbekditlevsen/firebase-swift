@@ -17,7 +17,7 @@
 # session with GNOME Keyring, its login keyring unlocked. For the libsecret
 # tests (LibsecretKeychainTests). Needs dbus, gnome-keyring and libsecret-1-0:
 #
-#   apt-get install -y dbus dbus-x11 gnome-keyring libsecret-1-0
+#   apt-get install -y --no-install-recommends dbus gnome-keyring libsecret-1-0
 #   scripts/with-secret-service.sh swift test --filter LibsecretKeychainTests
 
 set -euo pipefail
