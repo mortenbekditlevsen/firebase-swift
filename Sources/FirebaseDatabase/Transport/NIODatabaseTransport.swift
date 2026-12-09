@@ -32,16 +32,29 @@
 
         /// - Parameters:
         ///   - eventLoopGroup: The group connections run on.
-        ///   - tlsConfiguration: The TLS configuration for `wss` connections.
+        ///   - tlsConfiguration: The TLS configuration for `wss` connections. By
+        ///     default, the client configuration with a short `shutdownTimeout`
+        ///     (``defaultTLSConfiguration``).
         ///   - connectTimeout: How long connecting (TCP) may take.
         public init(
             eventLoopGroup: any EventLoopGroup = MultiThreadedEventLoopGroup.singleton,
-            tlsConfiguration: TLSConfiguration = .makeClientConfiguration(),
+            tlsConfiguration: TLSConfiguration = defaultTLSConfiguration,
             connectTimeout: TimeAmount = .seconds(30)
         ) {
             group = eventLoopGroup
             sslContext = Result { try NIOSSLContext(configuration: tlsConfiguration) }
             self.connectTimeout = connectTimeout
+        }
+
+        /// The client configuration, waiting at most a second for the server's
+        /// `close_notify` when closing (instead of five). A connection is
+        /// closed after the WebSocket's own close handshake, or because it
+        /// died, when no answer comes; until it's closed, the client doesn't
+        /// see that it's disconnected.
+        public static var defaultTLSConfiguration: TLSConfiguration {
+            var configuration = TLSConfiguration.makeClientConfiguration()
+            configuration.shutdownTimeout = .seconds(1)
+            return configuration
         }
 
         public func withConnection<Result>(

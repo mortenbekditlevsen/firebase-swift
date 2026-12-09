@@ -246,6 +246,22 @@ public final class Database:  Sendable {
         }
     }
 
+    /// Whether the connection hears of network changes and of the app
+    /// returning to the foreground, and then checks or replaces itself. On by
+    /// default. The background probe turns it off to replay upstream 11.2–11.8,
+    /// which had no such checks. Set it before any other usage of the
+    /// Database instance. Not API.
+    @_spi(Benchmarking)
+    public var monitorsConnectivity: Bool {
+        set {
+            assertUnfrozen("setMonitorsConnectivity")
+            config.connectivity = newValue ? platformConnectivityMonitor : nil
+        }
+        get {
+            config.connectivity != nil
+        }
+    }
+
     private func assertUnfrozen(_ methodName: String) {
         guard repo == nil else {
             fatalError("Calls to \(methodName) must be made before any other usage of FIRDatabase instance.")

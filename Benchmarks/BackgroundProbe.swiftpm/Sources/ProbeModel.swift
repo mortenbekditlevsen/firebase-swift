@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import FirebaseCore
-import FirebaseDatabase
 import Foundation
 import Network
 import Observation
@@ -24,6 +22,10 @@ enum ProbeTransport: String, CaseIterable, Identifiable, Codable, Sendable {
     case nio
     case networkFramework
     case urlSession
+    /// Upstream 11.2.0–11.8.0's URLSession WebSocket, replayed.
+    case upstreamURLSession
+    /// firebase-ios-sdk itself, in the UpstreamProbe app.
+    case upstreamSDK
 
     var id: Self { self }
 
@@ -32,16 +34,23 @@ enum ProbeTransport: String, CaseIterable, Identifiable, Codable, Sendable {
         case .nio: "NIO (POSIX sockets, swift-nio-ssl)"
         case .networkFramework: "NIO on Network.framework"
         case .urlSession: "URLSession"
+        case .upstreamURLSession: "URLSession as upstream 11.2–11.8"
+        case .upstreamSDK: "firebase-ios-sdk"
         }
     }
+}
 
-    var transport: any DatabaseTransport {
-        switch self {
-        case .nio: NIODatabaseTransport()
-        case .networkFramework: NIOTSDatabaseTransport()
-        case .urlSession: URLSessionDatabaseTransport()
-        }
-    }
+/// A running Database connection, from the app's SDK (`ProbeSDK`): the
+/// port in BackgroundProbe, firebase-ios-sdk in UpstreamProbe. It reports to
+/// the model's `connectionChanged`, `received`, `failed` and
+/// `transportReported`.
+@MainActor
+protocol ProbeSession: AnyObject {
+    /// The transport's state, for the log on a return to the foreground and
+    /// on a timeout, if the transport tells.
+    var transportSnapshot: String? { get }
+
+    func stop()
 }
 
 /// The situations from the upstream issues, to label the measurements with.
@@ -54,6 +63,7 @@ enum ProbeScenario: String, CaseIterable, Identifiable, Codable, Sendable {
     case cellularToWifi = "Cellular → Wi-Fi"
     case airplaneMode = "Airplane mode on, then off"
     case lowPowerMode = "Low Power Mode"
+    case networkChangeInBackground = "Network change in the background"
     case other = "Other"
 
     var id: Self { self }
@@ -73,6 +83,8 @@ enum ProbeScenario: String, CaseIterable, Identifiable, Codable, Sendable {
             "Turn airplane mode on for a minute, then off, with the app open."
         case .lowPowerMode:
             "Turn Low Power Mode on, then repeat a background scenario."
+        case .networkChangeInBackground:
+            "Send the app to the background on Wi-Fi, change networks while it's away (leave the house, or turn Wi-Fi off), wait a few minutes, then open it again."
         case .other:
             "Anything else; describe it in the note."
         }
@@ -82,16 +94,24 @@ enum ProbeScenario: String, CaseIterable, Identifiable, Codable, Sendable {
 /// One thing that happened, as a line of the log.
 struct ProbeEvent: Codable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable {
-        case started, background, foreground, connected, disconnected
+        case started, stopped, background, foreground, connected, disconnected
         case testStarted, sentNonce, receivedNonce, timedOut, pathChanged, failed
+        /// What the replayed upstream transport's task reported, or its
+        /// state on a return to the foreground and on a timeout.
+        case transport
     }
 
     /// The log format. Logs from before versions have none. 2: tests start
     /// with `testStarted` (and also on network changes), every path update is
     /// logged, and disconnects after a network change aren't spurious.
-    static let currentVersion = 2
+    /// 3: `stopped` events, and the comments entered on Start and Stop.
+    /// 4: `transport` events, and `checks`. 5: `sdk`.
+    static let currentVersion = 5
 
     var version: Int? = currentVersion
+    /// The Database SDK and its version, e.g. "firebase-ios-sdk 11.8.0";
+    /// nil before version 5 (the port).
+    var sdk: String? = ProbeSDK.name
     var id = UUID()
     var date = Date()
     var transport: ProbeTransport
@@ -102,7 +122,13 @@ struct ProbeEvent: Codable, Identifiable, Sendable {
     var sinceForeground: Double?
     var network: String
     var lowPowerMode: Bool
+    /// Whether the Database's connection checks (on network changes and
+    /// returning to the foreground) were on; nil before version 4 (on), and
+    /// for firebase-ios-sdk, which has no such switch.
+    var checks: Bool?
     var detail: String?
+    /// The comment entered on Start or Stop, if any.
+    var comment: String?
 }
 
 /// Runs the probe: keeps a connection with the chosen transport, and on each
@@ -117,9 +143,19 @@ final class ProbeModel {
         didSet { UserDefaults.standard.set(databaseURL, forKey: "databaseURL") }
     }
 
-    var transport = ProbeTransport(rawValue: UserDefaults.standard.string(forKey: "transport") ?? "") ?? .nio {
+    var transport = ProbeTransport(rawValue: UserDefaults.standard.string(forKey: "transport") ?? "")
+        .flatMap { ProbeSDK.transports.contains($0) ? $0 : nil } ?? ProbeSDK.transports[0] {
         didSet {
             UserDefaults.standard.set(transport.rawValue, forKey: "transport")
+            if isRunning { start() }
+        }
+    }
+
+    /// Whether the Database checks its connection on network changes and on
+    /// returning to the foreground. Off replays upstream, which didn't.
+    var checks = UserDefaults.standard.object(forKey: "checks") == nil || UserDefaults.standard.bool(forKey: "checks") {
+        didSet {
+            UserDefaults.standard.set(checks, forKey: "checks")
             if isRunning { start() }
         }
     }
@@ -142,10 +178,7 @@ final class ProbeModel {
         return id
     }()
 
-    private var listeners: [Task<Void, Never>] = []
-    /// The app for each transport and database URL.
-    private var appNames: [String: String] = [:]
-    private var database: Database?
+    private var session: (any ProbeSession)?
     /// The test in progress: its nonce and when it started.
     private var pending: (nonce: String, foreground: ContinuousClock.Instant, timeout: Task<Void, Never>)?
     private var inForeground = true
@@ -170,79 +203,35 @@ final class ProbeModel {
 
     // MARK: Running
 
-    /// Connects with the chosen transport and listens.
-    func start() {
-        stop()
-        guard let database = makeDatabase() else { return }
-        self.database = database
-        isRunning = true
-        record(.started, detail: transport.title)
-        let connected = database.reference().child(".info/connected")
-        listeners.append(Task { [weak self] in
-            do {
-                for try await snapshot in connected.values() {
-                    self?.connectionChanged(snapshot.value as? Bool ?? false)
-                }
-            } catch {
-                self?.record(.failed, detail: "\(error)")
-            }
-        })
-        let ping = pingRef(database)
-        listeners.append(Task { [weak self] in
-            do {
-                for try await snapshot in ping.values() {
-                    self?.received(snapshot.childSnapshot(forPath: "nonce").value as? String)
-                }
-            } catch {
-                self?.record(.failed, detail: "\(error)")
-            }
-        })
-    }
-
-    func stop() {
-        listeners.forEach { $0.cancel() }
-        listeners = []
-        pending?.timeout.cancel()
-        pending = nil
-        database?.goOffline()
-        database = nil
-        isRunning = false
-        isConnected = false
-    }
-
-    /// A Database for the chosen transport (an app per transport, as a
-    /// database's transport can't change once it's in use).
-    private func makeDatabase() -> Database? {
+    /// Connects with the chosen transport and listens. `comment` is logged
+    /// with the `started` event.
+    func start(comment: String = "") {
+        disconnect()
         guard let target = Target(databaseURL) else {
             record(.failed, detail: "Enter a database URL")
-            return nil
+            return
         }
-        // A name per transport and database, as settings can't change once
-        // a database is in use.
-        let key = "\(transport.rawValue) \(databaseURL)"
-        let name = appNames[key] ?? "probe-\(appNames.count)"
-        appNames[key] = name
-        if let app = FirebaseApp.app(name: name) {
-            let database = Database.database(app: app, url: target.databaseURL)
-            database.goOnline()
-            return database
-        }
-        var options = FirebaseOptions(googleAppID: "1:1:ios:1", gcmSenderID: "1")
-        options.projectID = target.namespace
-        options.apiKey = "probe"
-        options.databaseURL = target.databaseURL
-        FirebaseApp.configure(name: name, options: options)
-        guard let app = FirebaseApp.app(name: name) else { return nil }
-        let database = Database.database(app: app, url: target.databaseURL)
-        if let emulator = target.emulator {
-            database.useEmulator(withHost: emulator.host, port: emulator.port)
-        }
-        database.transport = transport.transport
-        return database
+        isRunning = true
+        record(.started, detail: transport.title, comment: comment)
+        session = ProbeSDK.connect(
+            to: target, transport: transport, checks: checks, pingPath: "probe/\(probeID)/ping", model: self
+        )
     }
 
-    private func pingRef(_ database: Database) -> DatabaseReference {
-        database.reference().child("probe/\(probeID)/ping")
+    /// Stops, logging a `stopped` event with `comment`.
+    func stop(comment: String = "") {
+        guard isRunning else { return }
+        record(.stopped, comment: comment)
+        disconnect()
+    }
+
+    private func disconnect() {
+        pending?.timeout.cancel()
+        pending = nil
+        session?.stop()
+        session = nil
+        isRunning = false
+        isConnected = false
     }
 
     // MARK: Events
@@ -252,6 +241,9 @@ final class ProbeModel {
         inForeground = true
         record(.foreground)
         guard isRunning else { return }
+        if let snapshot = session?.transportSnapshot {
+            record(.transport, detail: "on returning: \(snapshot)")
+        }
         Task { await sendNonce(trigger: "foreground") }
     }
 
@@ -288,7 +280,9 @@ final class ProbeModel {
         }
     }
 
-    private func received(_ nonce: String?) {
+    // MARK: From the session
+
+    func received(_ nonce: String?) {
         guard let nonce, let pending, pending.nonce == nonce else { return }
         pending.timeout.cancel()
         self.pending = nil
@@ -302,9 +296,20 @@ final class ProbeModel {
         guard let pending, pending.nonce == nonce else { return }
         self.pending = nil
         record(.timedOut, since: pending.foreground, detail: "No change within \(timeout); the connection didn't recover")
+        if let snapshot = session?.transportSnapshot {
+            record(.transport, detail: "on timing out: \(snapshot)")
+        }
     }
 
-    private func connectionChanged(_ connected: Bool) {
+    func failed(_ description: String) {
+        record(.failed, detail: description)
+    }
+
+    func transportReported(_ message: String) {
+        record(.transport, detail: message)
+    }
+
+    func connectionChanged(_ connected: Bool) {
         guard connected != isConnected else { return }
         isConnected = connected
         // A disconnect in the foreground, without a network change, is spurious.
@@ -333,16 +338,22 @@ final class ProbeModel {
         Task { await sendNonce(trigger: "network change") }
     }
 
-    private func record(_ kind: ProbeEvent.Kind, since start: ContinuousClock.Instant? = nil, detail: String? = nil) {
+    private func record(
+        _ kind: ProbeEvent.Kind, since start: ContinuousClock.Instant? = nil, detail: String? = nil, comment: String = ""
+    ) {
         var detail = detail
         if !note.isEmpty {
             detail = [detail, note].compactMap { $0 }.joined(separator: " · ")
         }
-        let event = ProbeEvent(
+        var event = ProbeEvent(
             transport: transport, scenario: scenario, kind: kind,
             sinceForeground: start.map { (ContinuousClock.now - $0) / .milliseconds(1) },
-            network: network, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, detail: detail
+            network: network, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            checks: ProbeSDK.hasChecks ? checks : nil,
+            detail: detail
         )
+        let comment = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !comment.isEmpty { event.comment = comment }
         events.append(event)
         signposter.emitEvent("Probe event", "\(kind.rawValue, privacy: .public)")
         Self.append(event, to: logURL)
@@ -356,8 +367,9 @@ final class ProbeModel {
     // MARK: Summary
 
     struct Summary: Identifiable {
-        var id: String { "\(transport.rawValue)/\(scenario.rawValue)" }
+        var id: String { "\(transport.rawValue)/\(checks)/\(scenario.rawValue)" }
         let transport: ProbeTransport
+        let checks: Bool
         let scenario: ProbeScenario
         let tests: Int
         let medianMilliseconds: Double?
@@ -368,14 +380,17 @@ final class ProbeModel {
 
     /// The foreground tests by transport and scenario.
     var summaries: [Summary] {
-        let groups = Dictionary(grouping: events) { "\($0.transport.rawValue)/\($0.scenario.rawValue)" }
+        let groups = Dictionary(grouping: events) {
+            "\($0.transport.rawValue)/\($0.checks ?? true)/\($0.scenario.rawValue)"
+        }
         return groups.values.compactMap { events -> Summary? in
             guard let first = events.first else { return nil }
             let times = events.filter { $0.kind == .receivedNonce }.compactMap(\.sinceForeground).sorted()
             let timeouts = events.filter { $0.kind == .timedOut }.count
             guard !times.isEmpty || timeouts > 0 else { return nil }
             return Summary(
-                transport: first.transport, scenario: first.scenario, tests: times.count + timeouts,
+                transport: first.transport, checks: first.checks ?? true, scenario: first.scenario,
+                tests: times.count + timeouts,
                 medianMilliseconds: times.isEmpty ? nil : times[times.count / 2], worstMilliseconds: times.last,
                 timeouts: timeouts,
                 spuriousDisconnects: events.filter {
