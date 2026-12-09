@@ -110,6 +110,11 @@ package final class Board {
         change.displayName = name
         try await change.commitChanges()
         self.user = Auth.auth().currentUser
+        // The session starts on sign-in, so the presence entry may already
+        // have been written without the name. If not, it gets it when it is.
+        if isPresent, let user = self.user {
+            presence(of: user).child("name").setValue(userName)
+        }
     }
 
     // MARK: Notes (Firestore, Functions, Storage)
