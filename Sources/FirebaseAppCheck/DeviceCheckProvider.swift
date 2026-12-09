@@ -75,7 +75,7 @@
     ///   contains all required parameters.
     public init?(app: FirebaseApp) {
       // The artifact goes where App Check's token does.
-      let keychain = AppCheck.keychain ?? AppCheckSystemKeychain()
+      let keychain = AppCheck.keychain
       appAttestProvider = AppCheckCoreAppAttestProvider(serviceName: app.name,
                                                         resourceName: app.appCheckResourceName,
                                                         baseURL: nil,

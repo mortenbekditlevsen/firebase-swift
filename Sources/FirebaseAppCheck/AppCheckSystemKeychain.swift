@@ -52,7 +52,7 @@
     }
 
     public func data(forKey key: String, service: String,
-                     accessGroup: String?) async throws -> Data? {
+                     accessGroup: String?) throws -> Data? {
       guard !usesMemory else {
         return memoryItems.withLock { $0[Self.memoryKey(key, service, accessGroup)] }
       }
@@ -72,7 +72,7 @@
     }
 
     public func setData(_ data: Data, forKey key: String, service: String,
-                        accessGroup: String?) async throws {
+                        accessGroup: String?) throws {
       guard !usesMemory else {
         memoryItems.withLock { $0[Self.memoryKey(key, service, accessGroup)] = data }
         return
@@ -94,7 +94,7 @@
     }
 
     public func removeData(forKey key: String, service: String,
-                           accessGroup: String?) async throws {
+                           accessGroup: String?) throws {
       guard !usesMemory else {
         _ = memoryItems.withLock { $0.removeValue(forKey: Self.memoryKey(key, service, accessGroup)) }
         return

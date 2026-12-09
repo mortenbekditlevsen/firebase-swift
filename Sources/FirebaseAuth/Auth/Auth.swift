@@ -140,12 +140,17 @@ extension Auth: AuthInterop {
     app.component(AuthComponent.self).auth(app: app)
   }
 
-  /// Where Auth keeps the signed-in user: the keychain, as upstream, where this process may use
-  /// it. Unsigned binaries (command line tools, test runners) can't, and keep the user in
-  /// UserDefaults instead.
+  /// Where Auth keeps the signed-in user: the app's `FirebaseApp.keychain` if it set one. Else
+  /// the keychain on Apple platforms, as upstream, where this process may use it (unsigned
+  /// binaries, such as command line tools and test runners, can't, and keep the user in
+  /// UserDefaults instead), the Secret Service on Linux and the Android Keystore on Android where
+  /// they're available, and a `FileKeychain` elsewhere.
   static var storageProvider: AuthStorage.Type {
+    if FirebaseApp.keychain != nil {
+      return AuthFirebaseKeychain.self
+    }
     #if !canImport(Security)
-      AuthUserDefaults.self
+      return AuthFirebaseKeychain.self
     #else
       if AuthKeychainServices.isAvailable {
         return AuthKeychainServices.self

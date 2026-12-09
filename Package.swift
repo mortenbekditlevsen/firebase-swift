@@ -13,6 +13,27 @@ let firestoreTrait = Trait(
   description: "Enables Firestore support and its underlying dependencies (gRPC, Abseil)."
 )
 
+/// On Linux, Auth and App Check keep their secrets in the Secret Service (GNOME Keyring,
+/// KWallet) where it's available, through libsecret, which is loaded at run time: nothing is
+/// needed to build, and without it they use a `FileKeychain`. Apps that don't want the Secret
+/// Service leave the trait out, as with Firestore:
+/// `.package(url: ..., traits: ["Firestore", "AndroidKeystore"])`.
+/// Enabled by default; it does nothing on other platforms.
+let libsecretTrait = Trait(
+  name: "Libsecret",
+  description: "On Linux, keeps Auth's and App Check's secrets in the Secret Service (libsecret)."
+)
+
+/// On Android, Auth and App Check encrypt their secrets with a key in the Android Keystore,
+/// through JNI, where the process has a Java VM (apps do; executables run from a shell don't):
+/// without one, they use a `FileKeychain`. Leave the trait out to use the `FileKeychain` always:
+/// `.package(url: ..., traits: ["Firestore", "Libsecret"])`.
+/// Enabled by default; it does nothing on other platforms.
+let androidKeystoreTrait = Trait(
+  name: "AndroidKeystore",
+  description: "On Android, encrypts Auth's and App Check's secrets with a key in the Android Keystore."
+)
+
 /// swift-nio. On Windows, 2.105.2 with Windows fixes, until a release has
 /// them: casts in CNIOWindows.h, so modules with C++ interop can import NIO
 /// (apple/swift-nio#3801), and would-block from the socket calls
@@ -51,7 +72,10 @@ let package = Package(
     ],
     traits: [
         firestoreTrait,
-        .default(enabledTraits: [firestoreTrait.name]),
+        libsecretTrait,
+        androidKeystoreTrait,
+        .default(enabledTraits: [firestoreTrait.name, libsecretTrait.name,
+                                 androidKeystoreTrait.name]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),

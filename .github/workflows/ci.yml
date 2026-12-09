@@ -225,6 +225,35 @@ jobs:
           path: .build
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
+  # AndroidKeystoreKeychain with the Android Keystore, which the unit tests
+  # can't reach: they run without a Java VM. The check runs in one, with
+  # app_process, on the oldest Android supported and a recent one (the
+  # Keystore changed in Android 12).
+  android-keystore:
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [28, 34]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # Installs the toolchain and the Swift SDK for Android, and enables KVM.
+      # Its swift-install output is always empty (it reads the toolchain's
+      # root from the wrong step), so the check uses the SWIFT_INSTALLATION
+      # it exports instead.
+      - uses: skiptools/swift-android-action@v2
+        with:
+          swift-version: '6.3'
+          build-package: false
+      - name: Android Keystore check
+        timeout-minutes: 30
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          arch: x86_64
+          emulator-options: -no-window -noaudio -no-boot-anim -no-snapshot
+          script: SWIFT=$SWIFT_INSTALLATION/bin/swift scripts/android-keystore-check.sh x86_64-unknown-linux-android28
+
   # The oldest Swift supported (the package's tools version) and the newest.
   linux:
     strategy:
@@ -247,6 +276,26 @@ jobs:
       - name: Test
         timeout-minutes: 20
         run: swift test --skip-build
+      # The Secret Service keychain against a real one: GNOME Keyring in a
+      # D-Bus session, as on a desktop. (The Test step ran without one, so
+      # there the default fell back to FileKeychain.)
+      # The container's apt uses archive.ubuntu.com, which is slow from
+      # GitHub's runners (over ten minutes for these): the runners' Azure
+      # mirror isn't.
+      - name: Secret Service (libsecret) tests
+        timeout-minutes: 20
+        run: |
+          sed -i 's|http://archive.ubuntu.com|http://azure.archive.ubuntu.com|' /etc/apt/sources.list.d/ubuntu.sources
+          for attempt in 1 2 3; do
+            apt-get update -qq &&
+              apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 && break
+            sleep 10
+          done
+          scripts/with-secret-service.sh swift test --skip-build --filter LibsecretKeychainTests 2>&1 | tee libsecret.log
+          if grep -q 'skipped: "no Secret Service"' libsecret.log; then
+            echo "::error::The Secret Service wasn't available, so the libsecret tests were skipped"
+            exit 1
+          fi
       # No module may need C++ interoperability in its importers (for
       # FirebaseFirestore, FirestoreWithoutCxxInteropTests checks it).
       - name: Build an app without C++ interop

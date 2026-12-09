@@ -144,7 +144,7 @@ final class AppCheckCoreKeychainStorageFake: AppCheckKeychain, @unchecked Sendab
     set { lock.withLock { _keychainError = newValue } }
   }
 
-  func data(forKey key: String, service: String, accessGroup: String?) async throws -> Data? {
+  func data(forKey key: String, service: String, accessGroup: String?) throws -> Data? {
     try lock.withLock {
       if let error = _keychainError {
         throw error
@@ -154,7 +154,7 @@ final class AppCheckCoreKeychainStorageFake: AppCheckKeychain, @unchecked Sendab
   }
 
   func setData(_ data: Data, forKey key: String, service: String,
-               accessGroup: String?) async throws {
+               accessGroup: String?) throws {
     try lock.withLock {
       if let error = _keychainError {
         throw error
@@ -163,7 +163,7 @@ final class AppCheckCoreKeychainStorageFake: AppCheckKeychain, @unchecked Sendab
     }
   }
 
-  func removeData(forKey key: String, service: String, accessGroup: String?) async throws {
+  func removeData(forKey key: String, service: String, accessGroup: String?) throws {
     try lock.withLock {
       if let error = _keychainError {
         throw error

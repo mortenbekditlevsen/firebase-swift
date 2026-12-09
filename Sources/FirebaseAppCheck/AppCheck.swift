@@ -45,7 +45,7 @@ public let AppCheckAppNameNotificationKey = "FIRAppCheckAppNameNotificationKey"
 public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
   /// Returns a default instance of `AppCheck`, for the default Firebase app.
   /// - Note: `FirebaseApp.configure()` must be called before using this method, and the
-  ///   provider factory must have been set with `setAppCheckProviderFactory(_:keychain:)`.
+  ///   provider factory must have been set with `setAppCheckProviderFactory(_:)`.
   public static func appCheck() -> AppCheck {
     guard let app = FirebaseApp.app() else {
       fatalError("The default FirebaseApp instance must be configured before the default " +
@@ -55,7 +55,7 @@ public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
     }
     guard let appCheck = appCheck(app: app) else {
       fatalError("App Check could not be created for the default app. Set a provider factory " +
-        "with `AppCheck.setAppCheckProviderFactory(_:keychain:)` before `FirebaseApp.configure()`.")
+        "with `AppCheck.setAppCheckProviderFactory(_:)` before `FirebaseApp.configure()`.")
     }
     return appCheck
   }
@@ -79,31 +79,45 @@ public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
   /// created.
   /// - Parameters:
   ///   - factory: An instance of a Firebase App Check provider factory.
-  ///   - keychain: Where tokens (and App Attest's artifact) are stored between launches, see
-  ///     `AppCheckKeychain`. On Apple platforms `setAppCheckProviderFactory(_:)` uses the
-  ///     keychain, as upstream does.
+  ///   - keychain: Where tokens (and App Attest's artifact) are stored between launches,
+  ///     instead of `FirebaseApp.keychain`, which Auth uses too.
   public static func setAppCheckProviderFactory(_ factory: (any AppCheckProviderFactory)?,
                                                 keychain: any AppCheckKeychain) {
-    configuration.withLock { $0 = Configuration(providerFactory: factory, keychain: keychain) }
+    setConfiguration(Configuration(providerFactory: factory, keychain: keychain))
+  }
+
+  /// Set an instance of a Firebase App Check provider factory. Tokens are stored in
+  /// `FirebaseApp.keychain`: by default the keychain on Apple platforms
+  /// (`AppCheckSystemKeychain`), as upstream stores them, the Secret Service on Linux and the
+  /// Android Keystore on Android where they're available, and a `FileKeychain` elsewhere.
+  /// - Parameter factory: An instance of a Firebase App Check provider factory.
+  public static func setAppCheckProviderFactory(_ factory: (any AppCheckProviderFactory)?) {
+    setConfiguration(Configuration(providerFactory: factory, keychain: nil))
+  }
+
+  private static func setConfiguration(_ newConfiguration: Configuration) {
+    configuration.withLock { $0 = newConfiguration }
     FirebaseApp.appCheckFactory.withLock {
       $0 = { app in AppCheck(app: app) }
     }
   }
 
-  #if canImport(Security)
-    /// Set an instance of a Firebase App Check provider factory. Tokens are stored in the
-    /// keychain (`AppCheckSystemKeychain`), as upstream stores them.
-    ///
-    /// See `setAppCheckProviderFactory(_:keychain:)`, which takes storage of the app's own.
-    /// - Parameter factory: An instance of a Firebase App Check provider factory.
-    public static func setAppCheckProviderFactory(_ factory: (any AppCheckProviderFactory)?) {
-      setAppCheckProviderFactory(factory, keychain: AppCheckSystemKeychain())
-    }
-  #endif
+  /// Where tokens (and App Attest's artifact) are stored: the storage passed to
+  /// `setAppCheckProviderFactory(_:keychain:)`, else `FirebaseApp.keychain`, else the platform's.
+  static var keychain: any AppCheckKeychain {
+    configuration.withLock { $0?.keychain } ?? defaultKeychain
+  }
 
-  /// The storage passed to `setAppCheckProviderFactory(_:keychain:)`.
-  static var keychain: (any AppCheckKeychain)? {
-    configuration.withLock { $0?.keychain }
+  /// `FirebaseApp.keychain`, or the keychain on Apple platforms and `platformKeychain` elsewhere.
+  static var defaultKeychain: any AppCheckKeychain {
+    if let keychain = FirebaseApp.keychain {
+      return keychain
+    }
+    #if canImport(Security)
+      return AppCheckSystemKeychain()
+    #else
+      return FirebaseApp.platformKeychain
+    #endif
   }
 
   /// Forgets what `setAppCheckProviderFactory` set, so apps whose App Check hasn't been created
@@ -178,7 +192,8 @@ public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
 
   private struct Configuration {
     let providerFactory: (any AppCheckProviderFactory)?
-    let keychain: any AppCheckKeychain
+    /// Nil for `FirebaseApp.keychain`, read when an instance is created.
+    let keychain: (any AppCheckKeychain)?
   }
 
   private static let configuration = Mutex<Configuration?>(nil)
@@ -192,18 +207,18 @@ public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
   convenience init?(app: FirebaseApp) {
     let configuration = Self.configuration.withLock { $0 }
     self.init(app: app, providerFactory: configuration?.providerFactory,
-              keychain: configuration?.keychain)
+              keychain: configuration?.keychain ?? Self.defaultKeychain)
   }
 
   /// App Check for an app with a provider factory and keychain of its own, instead of the ones
   /// set with `setAppCheckProviderFactory(_:keychain:)`, which apply to every app. For tests.
   convenience init?(app: FirebaseApp, providerFactory: (any AppCheckProviderFactory)?,
                     keychain: (any AppCheckKeychain)?) {
-    guard let providerFactory, let keychain else {
+    guard let providerFactory else {
       logger.error("""
       I-FAA001001: Cannot instantiate `FIRAppCheck` for app: \(app.name) without a provider \
       factory. Please register a provider factory using \
-      `AppCheck.setAppCheckProviderFactory(_:keychain:)` method.
+      `AppCheck.setAppCheckProviderFactory(_:)` method.
       """)
       return nil
     }
@@ -222,7 +237,7 @@ public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
       appCheckProvider: InternalAppCheckProvider(appCheckProvider: appCheckProvider),
       settings: settings,
       tokenDelegate: tokenDelegate,
-      keychain: keychain,
+      keychain: keychain ?? Self.defaultKeychain,
       keychainAccessGroup: app.options.appGroupID
     )
     self.init(appName: app.name, appCheckCore: appCheckCore, settings: settings,

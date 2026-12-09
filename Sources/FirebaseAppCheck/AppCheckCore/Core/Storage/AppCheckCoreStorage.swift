@@ -43,7 +43,7 @@ final class AppCheckCoreStorage: NSObject, AppCheckCoreStorageProtocol {
   func getToken() async throws -> AppCheckCoreToken? {
     AppCheckCoreStoredToken.registerArchivedClassName()
     do {
-      guard let data = try await keychain.data(forKey: tokenKey,
+      guard let data = try keychain.data(forKey: tokenKey,
                                                service: Self.keychainService,
                                                accessGroup: accessGroup) else {
         return nil
@@ -67,11 +67,11 @@ final class AppCheckCoreStorage: NSObject, AppCheckCoreStorageProtocol {
         storedToken.update(with: token)
         let data = try NSKeyedArchiver.archivedData(withRootObject: storedToken,
                                                     requiringSecureCoding: true)
-        try await keychain.setData(data, forKey: tokenKey, service: Self.keychainService,
+        try keychain.setData(data, forKey: tokenKey, service: Self.keychainService,
                                    accessGroup: accessGroup)
         return token
       } else {
-        try await keychain.removeData(forKey: tokenKey, service: Self.keychainService,
+        try keychain.removeData(forKey: tokenKey, service: Self.keychainService,
                                       accessGroup: accessGroup)
         return nil
       }

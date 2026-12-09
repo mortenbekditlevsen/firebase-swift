@@ -45,7 +45,7 @@ final class AppCheckCoreAppAttestArtifactStorage: NSObject,
   func getArtifact(forKey keyID: String) async throws -> Data? {
     AppCheckCoreAppAttestStoredArtifact.registerArchivedClassName()
     do {
-      guard let data = try await keychain.data(forKey: artifactKey,
+      guard let data = try keychain.data(forKey: artifactKey,
                                                service: Self.keychainService,
                                                accessGroup: accessGroup) else {
         return nil
@@ -71,7 +71,7 @@ final class AppCheckCoreAppAttestArtifactStorage: NSObject,
       return try await storeArtifact(artifact, forKey: keyID)
     } else {
       do {
-        try await keychain.removeData(forKey: artifactKey, service: Self.keychainService,
+        try keychain.removeData(forKey: artifactKey, service: Self.keychainService,
                                       accessGroup: accessGroup)
         return nil
       } catch {
@@ -87,7 +87,7 @@ final class AppCheckCoreAppAttestArtifactStorage: NSObject,
     do {
       let data = try NSKeyedArchiver.archivedData(withRootObject: storedArtifact,
                                                   requiringSecureCoding: true)
-      try await keychain.setData(data, forKey: artifactKey, service: Self.keychainService,
+      try keychain.setData(data, forKey: artifactKey, service: Self.keychainService,
                                  accessGroup: accessGroup)
       return artifact
     } catch {
