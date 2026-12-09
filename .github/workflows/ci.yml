@@ -247,6 +247,21 @@ jobs:
       - name: Test
         timeout-minutes: 20
         run: swift test --skip-build
+      # The Secret Service keychain against a real one: GNOME Keyring in a
+      # D-Bus session, as on a desktop. (The Test step ran without one, so
+      # there the default fell back to FileKeychain.)
+      - name: Secret Service (libsecret) tests
+        timeout-minutes: 10
+        run: |
+          for attempt in 1 2 3; do
+            apt-get update -qq && apt-get install -y -qq dbus dbus-x11 gnome-keyring libsecret-1-0 && break
+            sleep 10
+          done
+          scripts/with-secret-service.sh swift test --skip-build --filter LibsecretKeychainTests 2>&1 | tee libsecret.log
+          if grep -q 'skipped: "no Secret Service"' libsecret.log; then
+            echo "::error::The Secret Service wasn't available, so the libsecret tests were skipped"
+            exit 1
+          fi
       # No module may need C++ interoperability in its importers (for
       # FirebaseFirestore, FirestoreWithoutCxxInteropTests checks it).
       - name: Build an app without C++ interop

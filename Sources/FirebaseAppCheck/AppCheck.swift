@@ -107,7 +107,7 @@ public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
     configuration.withLock { $0?.keychain } ?? defaultKeychain
   }
 
-  /// `FirebaseApp.keychain`, or the keychain on Apple platforms and a `FileKeychain` elsewhere.
+  /// `FirebaseApp.keychain`, or the keychain on Apple platforms and `platformKeychain` elsewhere.
   static var defaultKeychain: any AppCheckKeychain {
     if let keychain = FirebaseApp.keychain {
       return keychain
@@ -115,7 +115,7 @@ public final class AppCheck: NSObject, AppCheckInterop, @unchecked Sendable {
     #if canImport(Security)
       return AppCheckSystemKeychain()
     #else
-      return FileKeychain()
+      return FirebaseApp.platformKeychain
     #endif
   }
 

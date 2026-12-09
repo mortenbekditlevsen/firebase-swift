@@ -34,7 +34,8 @@ if reading the user fails when Auth starts, Auth logs the error
 | Platform | Default | Where |
 |---|---|---|
 | Apple | The keychain, in upstream's format | Data protection keychain; UserDefaults (Auth) or memory (App Check) for processes that can't use it |
-| Linux, Android | `FileKeychain` | `$XDG_DATA_HOME/firebase/keychain` (`~/.local/share` without it), in a directory only the user can open. Not encrypted |
+| Linux | `LibsecretKeychain` where the Secret Service is available, else `FileKeychain` | GNOME Keyring or KWallet; else as on Android |
+| Android | `FileKeychain` | `$XDG_DATA_HOME/firebase/keychain` (`~/.local/share` without it), in a directory only the user can open. Not encrypted |
 | Windows | `FileKeychain` | `%LOCALAPPDATA%\Firebase\Keychain`, encrypted for the user with DPAPI |
 
 ## Recommendations
@@ -54,26 +55,35 @@ The Credential Manager (`CredWriteW`) looks like a natural fit, but it stores
 at most 2,560 bytes per credential, and Auth's user (with its ID token) can be
 larger.
 
-### Linux desktops: libsecret
+### Linux: the Secret Service (the default)
 
 On a desktop, the Secret Service (GNOME Keyring, KWallet) keeps secrets
 encrypted with the user's login password, and locks them when they log out.
-libsecret is its C library. A plug:
+With the `Libsecret` trait, on by default, the SDKs use it through libsecret
+(`LibsecretKeychain`) wherever it works, and `FileKeychain` elsewhere.
 
-- a system library target for `libsecret-1` (`pkgConfig: "libsecret-1"`), with
-  a header that includes `<libsecret/secret.h>`;
-- a `SecretSchema` with string attributes `service`, `key` and `accessGroup`
-  (use "" for nil);
-- `secret_password_storev_sync`, `secret_password_lookupv_sync` and
-  `secret_password_clearv_sync`, the variants that take a `GHashTable` of
-  attributes (the `...` variants can't be called from Swift). They store
-  strings, so store the data Base64-encoded.
+- **Nothing to install to build.** libsecret is loaded at run time
+  (`dlopen("libsecret-1.so.0")`), so there's no build dependency, and a
+  binary built with the trait runs on machines without libsecret.
+- **Checked once per process:** libsecret must load, and the Secret Service
+  must store and remove an item. Servers, containers, sessions without D-Bus,
+  and keyrings without a default collection fail the check and get the
+  `FileKeychain`.
+- **Moving between them:** a user saved in the `FileKeychain` (in a session
+  without the Secret Service) is moved into the Secret Service when it's
+  next available. The other way doesn't work: the Secret Service is
+  unreachable then, so the user is signed out in that session.
+- **Items** are passwords with the attributes `service`, `key` and
+  `accessGroup` in the schema `com.google.firebase.Keychain`, labelled
+  "Firebase <service> <key>", so they're recognizable in Seahorse.
 
-Servers and containers usually have no Secret Service (no D-Bus session, or no
-unlocked keyring). Check once at startup and fall back to the default there:
+To turn it off, for example on servers where D-Bus calls aren't wanted,
+leave the trait out. Listing traits replaces the defaults, so list the
+others you use:
 
 ```swift
-FirebaseApp.keychain = LibsecretKeychain.isAvailable ? LibsecretKeychain() : FileKeychain()
+.package(url: "https://github.com/mortenbekditlevsen/firebase-swift.git", branch: "main",
+         traits: ["Firestore"])
 ```
 
 ### Android: the Android Keystore

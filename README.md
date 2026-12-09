@@ -139,10 +139,13 @@ is off until you call `setAppCheckProviderFactory`.
 Auth keeps the signed-in user (with its refresh token) between launches, and
 App Check its token. On Apple platforms they're in the keychain, in
 upstream's format, so a switch from the official SDK keeps the user signed
-in. Elsewhere they're in a `FileKeychain`: a file per item, in
-`$XDG_DATA_HOME/firebase/keychain` on Linux and Android (in a directory only
-the user can open, not encrypted), and in `%LOCALAPPDATA%\Firebase\Keychain`
-on Windows, encrypted for the user with DPAPI.
+in. On Linux they're in the Secret Service (GNOME Keyring, KWallet) where
+it's available, through libsecret, which is loaded at run time, so nothing is
+needed to build (the `Libsecret` trait, on by default). Elsewhere they're in a
+`FileKeychain`: a file per item, in `$XDG_DATA_HOME/firebase/keychain` on
+Linux and Android (in a directory only the user can open, not encrypted), and
+in `%LOCALAPPDATA%\Firebase\Keychain` on Windows, encrypted for the user with
+DPAPI.
 
 To keep them somewhere else, set `FirebaseApp.keychain` to a
 `FirebaseKeychain` (three methods that get, set and remove `Data` by key,
@@ -156,9 +159,9 @@ FirebaseApp.configure()
 
 What Auth stored before, in the keychain or (on Linux and Android, before this
 release) in UserDefaults, is moved over when it's first read, so users stay
-signed in. [Docs/Keychains.md](Docs/Keychains.md) recommends a keychain for
-each platform: libsecret on Linux desktops, the default on Windows, and the
-Android Keystore.
+signed in. [Docs/Keychains.md](Docs/Keychains.md) has the details, how to turn
+the Secret Service off, and a recommendation for Android: encrypting with a
+key in the Android Keystore.
 
 ## Realtime Database
 

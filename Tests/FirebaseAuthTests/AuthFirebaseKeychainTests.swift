@@ -23,7 +23,7 @@ struct AuthFirebaseKeychainTests {
   @Test func storesInTheKeychainUnderTheService() throws {
     let keychain = MemoryKeychain()
     let storage = AuthFirebaseKeychain(service: "firebase_auth_1:1:ios:1", keychain: keychain,
-                                       previous: nil)
+                                       previous: [])
     try storage.setData(Data("user".utf8), forKey: "app_firebase_user")
     #expect(keychain.items == ["firebase_auth_1:1:ios:1|app_firebase_user": Data("user".utf8)])
     #expect(try storage.data(forKey: "app_firebase_user") == Data("user".utf8))
@@ -36,7 +36,7 @@ struct AuthFirebaseKeychainTests {
     let keychain = MemoryKeychain()
     let previous = MemoryAuthStorage(service: "s")
     try previous.setData(Data("signed in".utf8), forKey: "app_firebase_user")
-    let storage = AuthFirebaseKeychain(service: "s", keychain: keychain, previous: previous)
+    let storage = AuthFirebaseKeychain(service: "s", keychain: keychain, previous: [previous])
 
     #expect(try storage.data(forKey: "app_firebase_user") == Data("signed in".utf8))
     #expect(keychain.items == ["s|app_firebase_user": Data("signed in".utf8)])
@@ -48,7 +48,7 @@ struct AuthFirebaseKeychainTests {
     try keychain.setData(Data("new".utf8), forKey: "k", service: "s", accessGroup: nil)
     let previous = MemoryAuthStorage(service: "s")
     try previous.setData(Data("old".utf8), forKey: "k")
-    let storage = AuthFirebaseKeychain(service: "s", keychain: keychain, previous: previous)
+    let storage = AuthFirebaseKeychain(service: "s", keychain: keychain, previous: [previous])
     #expect(try storage.data(forKey: "k") == Data("new".utf8))
   }
 
@@ -56,7 +56,7 @@ struct AuthFirebaseKeychainTests {
     let keychain = MemoryKeychain()
     let previous = MemoryAuthStorage(service: "s")
     try previous.setData(Data("old".utf8), forKey: "k")
-    let storage = AuthFirebaseKeychain(service: "s", keychain: keychain, previous: previous)
+    let storage = AuthFirebaseKeychain(service: "s", keychain: keychain, previous: [previous])
 
     try storage.setData(Data("new".utf8), forKey: "k")
     try storage.removeData(forKey: "k")
@@ -66,7 +66,7 @@ struct AuthFirebaseKeychainTests {
   @Test func aFailingKeychainFails() {
     let keychain = MemoryKeychain()
     keychain.failure = CocoaError(.fileWriteNoPermission)
-    let storage = AuthFirebaseKeychain(service: "s", keychain: keychain, previous: nil)
+    let storage = AuthFirebaseKeychain(service: "s", keychain: keychain, previous: [])
     #expect(throws: CocoaError.self) { try storage.setData(Data(), forKey: "k") }
     #expect(throws: CocoaError.self) { try storage.data(forKey: "k") }
   }
@@ -80,12 +80,12 @@ struct AuthFirebaseKeychainTests {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(service)
     defer { try? FileManager.default.removeItem(at: directory) }
     let storage = AuthFirebaseKeychain(service: service, keychain: FileKeychain(directory: directory),
-                                       previous: userDefaults)
+                                       previous: [userDefaults])
 
     #expect(try storage.data(forKey: "app_firebase_user") == Data("signed in".utf8))
     #expect(try userDefaults.data(forKey: "app_firebase_user") == nil)
     let relaunched = AuthFirebaseKeychain(service: service,
-                                          keychain: FileKeychain(directory: directory), previous: nil)
+                                          keychain: FileKeychain(directory: directory), previous: [])
     #expect(try relaunched.data(forKey: "app_firebase_user") == Data("signed in".utf8))
   }
 
@@ -94,10 +94,10 @@ struct AuthFirebaseKeychainTests {
       .appendingPathComponent("AuthFirebaseKeychainTests-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
     try AuthFirebaseKeychain(service: "s", keychain: FileKeychain(directory: directory),
-                             previous: nil)
+                             previous: [])
       .setData(Data("user".utf8), forKey: "app_firebase_user")
     let relaunched = AuthFirebaseKeychain(service: "s", keychain: FileKeychain(directory: directory),
-                                          previous: nil)
+                                          previous: [])
     #expect(try relaunched.data(forKey: "app_firebase_user") == Data("user".utf8))
   }
 }

@@ -13,6 +13,16 @@ let firestoreTrait = Trait(
   description: "Enables Firestore support and its underlying dependencies (gRPC, Abseil)."
 )
 
+/// On Linux, Auth and App Check keep their secrets in the Secret Service (GNOME Keyring,
+/// KWallet) where it's available, through libsecret, which is loaded at run time: nothing is
+/// needed to build, and without it they use a `FileKeychain`. Apps that don't want the Secret
+/// Service leave the trait out, as with Firestore: `.package(url: ..., traits: ["Firestore"])`.
+/// Enabled by default; it does nothing on other platforms.
+let libsecretTrait = Trait(
+  name: "Libsecret",
+  description: "On Linux, keeps Auth's and App Check's secrets in the Secret Service (libsecret)."
+)
+
 let package = Package(
     name: "firebase-swift",
     platforms: [
@@ -34,7 +44,8 @@ let package = Package(
     ],
     traits: [
         firestoreTrait,
-        .default(enabledTraits: [firestoreTrait.name]),
+        libsecretTrait,
+        .default(enabledTraits: [firestoreTrait.name, libsecretTrait.name]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
