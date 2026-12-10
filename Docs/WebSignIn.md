@@ -14,6 +14,13 @@ let result = try await Auth.auth().signIn(with: provider)
 `User.link(with:presenter:)` and `User.reauthenticate(with:presenter:)` work the
 same way.
 
+`<authDomain>` is the first of the project's authorized domains that ends in
+`.firebaseapp.com` or `.web.app`. To use your own domain, set
+`Auth.auth().customAuthDomain = "auth.example.com"`. The domain must serve
+Firebase's handler and be an authorized domain in the project. Users see this
+domain while signing in, and the provider redirects back to it, so the provider
+must list `https://auth.example.com/__/auth/handler` as a redirect URI.
+
 ## Sign in with Apple
 
 On Apple platforms, `OAuthProvider(providerID: "apple.com")` signs in with the

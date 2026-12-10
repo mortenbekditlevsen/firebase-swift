@@ -81,7 +81,9 @@ public struct OAuthProvider: FederatedAuthProvider, Sendable {
     }
     self.auth = auth
     self.providerID = providerID
-    scopes = [""]
+    // Upstream starts with [""], which sends an empty "scopes=", and a scope appended to it
+    // as ",scope".
+    scopes = []
     customParameters = [:]
 
     if let clientID = auth.app?.options.clientID {

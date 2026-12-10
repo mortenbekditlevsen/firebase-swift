@@ -92,6 +92,10 @@ typealias FIRFetchAuthDomainCallback = (String?, Error?) -> Void
           // widget is hosted on the emulator host and port, so we can return that directly.
           return emulatorHostAndPort
       }
+      if let customAuthDomain = requestConfiguration.auth?.customAuthDomain,
+         let domain = Self.domain(of: customAuthDomain) {
+          return domain
+      }
 
       let request = GetProjectConfigRequest(requestConfiguration: requestConfiguration)
 
@@ -117,6 +121,15 @@ typealias FIRFetchAuthDomainCallback = (String?, Error?) -> Void
         throw AuthErrorUtils.unexpectedErrorResponse(deserializedResponse: response)
       }
       return authDomain
+  }
+
+  /// The host of `customAuthDomain`, which may be given with a scheme or a path, as upstream
+  /// accepts it. nil when there is none.
+  static func domain(of customAuthDomain: String) -> String? {
+    let trimmed = customAuthDomain.trimmingCharacters(in: .whitespaces)
+    let withScheme = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+    guard let host = URLComponents(string: withScheme)?.host, !host.isEmpty else { return nil }
+    return host
   }
 
   static func queryItemValue(name: String, from queryList: [URLQueryItem]) -> String? {
