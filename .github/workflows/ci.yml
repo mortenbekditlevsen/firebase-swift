@@ -225,6 +225,29 @@ jobs:
           path: .build
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
+  # Builds FirebaseFirestore for Android from scratch, which verifies its
+  # module interface (it's built with library evolution) against the modules
+  # it imports. The android job builds on a cached .build, and that passed
+  # #34, which broke the verification: FirebaseCore imported a C module that
+  # the verifier isn't given. Without the cache this takes minutes, alongside
+  # the android job.
+  android-interface:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # The toolchain and the Swift SDK for Android. Its swift-install output
+      # is empty, so the build uses the SWIFT_INSTALLATION it exports.
+      - uses: skiptools/swift-android-action@v2
+        with:
+          swift-version: '6.3'
+          build-package: false
+          run-tests: false
+      - name: Build FirebaseFirestore without a cache
+        timeout-minutes: 30
+        run: >-
+          "$SWIFT_INSTALLATION/bin/swift" build
+          --swift-sdk x86_64-unknown-linux-android28 --target FirebaseFirestore
+
   # AndroidKeystoreKeychain with the Android Keystore, which the unit tests
   # can't reach: they run without a Java VM. The check runs in one, with
   # app_process, on the oldest Android supported and a recent one (the
