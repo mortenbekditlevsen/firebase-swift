@@ -28,6 +28,17 @@ struct DatabaseIntegrationTests {
     database.reference().child("public").child(UUID().uuidString)
   }
 
+  /// `ref`'s data as the server has it, read by a second app, which has nothing cached: its first
+  /// value comes from the server. Not with `getData()`, which gives up when a new client hasn't
+  /// connected within 3 seconds (as upstream's does), as happens when CI is busy.
+  private func serverValue(of ref: DatabaseReference) async throws -> DataSnapshot {
+    let app = try EmulatorApp()
+    let snapshot = try await app.database().reference().child(ref.parent!.key!).child(ref.key!)
+      .firstValue()
+    withExtendedLifetime(app) {}
+    return snapshot
+  }
+
   /// Runs `operation` again when the Database emulator fails it with "An internal error
   /// occurred". Under load the emulator (4.11.2) can throw a NullPointerException while flushing a
   /// batch of writes ("Encountered unknown exception while flushing batch" in
@@ -87,9 +98,7 @@ struct DatabaseIntegrationTests {
     let ref = try scratchRef(EmulatorApp().database())
     try await ref.setValueAndWait(["yes": true, "no": false, "one": 1, "zero": 0])
 
-    // A second app, so the values come from the server rather than the local cache.
-    let fromServer = try await EmulatorApp().database().reference().child(ref.parent!.key!)
-      .child(ref.key!).getData()
+    let fromServer = try await serverValue(of: ref)
     #expect(fromServer.childSnapshot(forPath: "yes").value as? Bool == true)
     #expect(fromServer.childSnapshot(forPath: "no").value as? Bool == false)
     // `as? Bool` also matches the numbers 0 and 1 on Linux, so check the type.
@@ -111,8 +120,7 @@ struct DatabaseIntegrationTests {
     try await ref.setValueAndWait(["big": big, "counter": big])
     try await ref.child("counter").setValueAndWait(ServerValue.increment(1))
 
-    let fromServer = try await EmulatorApp().database().reference().child(ref.parent!.key!)
-      .child(ref.key!).getData()
+    let fromServer = try await serverValue(of: ref)
     #expect((fromServer.childSnapshot(forPath: "big").value as? NSNumber)?.int64Value == big)
     #expect((fromServer.childSnapshot(forPath: "counter").value as? NSNumber)?.int64Value
       == big + 1)
@@ -376,8 +384,7 @@ struct DatabaseIntegrationTests {
 
     #expect(committed)
     #expect((snapshot.childSnapshot(forPath: "likes").value as? NSNumber)?.intValue == 2)
-    let fromServer = try await EmulatorApp().database().reference().child(ref.parent!.key!)
-      .child(ref.key!).getData()
+    let fromServer = try await serverValue(of: ref)
     #expect((fromServer.childSnapshot(forPath: "likes").value as? NSNumber)?.intValue == 2)
     #expect(fromServer.childSnapshot(forPath: "likedBy/ada").value as? Bool == true)
     #expect(fromServer.childSnapshot(forPath: "title").value as? String == "Post")
@@ -396,8 +403,7 @@ struct DatabaseIntegrationTests {
     }
 
     #expect(committed)
-    let fromServer = try await EmulatorApp().database().reference().child(ref.parent!.key!)
-      .child(ref.key!).getData()
+    let fromServer = try await serverValue(of: ref)
     #expect((fromServer.childSnapshot(forPath: "c").value as? NSNumber)?.intValue == 3)
     #expect((fromServer.childSnapshot(forPath: "a").priority as? NSNumber)?.intValue == 2)
   }
