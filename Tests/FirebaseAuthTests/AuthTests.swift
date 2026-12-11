@@ -60,6 +60,24 @@ final class AuthTests: RPCBaseTests {
     super.tearDown()
   }
 
+  // MARK: - customAuthDomain
+
+  /// With a custom auth domain, the sign-in page's domain is that one, without asking the backend
+  /// for the project's authorized domains.
+  func testCustomAuthDomainIsTheSignInPagesDomain() async throws {
+    auth.customAuthDomain = "https://auth.example.com/"
+    let domain = try await AuthWebUtils.fetchAuthDomain(withRequestConfiguration: auth.requestConfiguration)
+    XCTAssertEqual(domain, "auth.example.com")
+    XCTAssertNil(rpcIssuer?.request)
+  }
+
+  func testCustomAuthDomainAcceptsAHostOrAURL() {
+    XCTAssertEqual(AuthWebUtils.domain(of: "auth.example.com"), "auth.example.com")
+    XCTAssertEqual(AuthWebUtils.domain(of: "https://auth.example.com"), "auth.example.com")
+    XCTAssertEqual(AuthWebUtils.domain(of: "auth.example.com/__/auth/handler"), "auth.example.com")
+    XCTAssertNil(AuthWebUtils.domain(of: ""))
+  }
+
   // MARK: - fetchSignInMethods
 
   func testFetchSignInMethodsForEmailSuccess() async throws {

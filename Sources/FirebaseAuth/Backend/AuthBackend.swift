@@ -67,20 +67,27 @@ struct AuthBackendRPCIssuerImplementation: AuthBackendRPCIssuer {
     func asyncPostToURL<T: AuthRPCRequest>(withRequest request: T,
                              body: Data?,
                              contentType: String) async throws -> Data {
-    let requestConfiguration = request.requestConfiguration
-    var request = try await AuthBackend.request(withURL: request.requestURL(),
-                        contentType: contentType,
-                        requestConfiguration: requestConfiguration)
-      // XXX TODO: Look at emulator stuff
-      //      if let _ = requestConfiguration.emulatorHostAndPort {
-      //        fetcher.allowLocalhostRequest = true
-      //        fetcher.allowedInsecureSchemes = ["http"]
-      //      }
-      request.httpBody = body
-      request.httpMethod = "POST"
-      
+      let request = try await Self.urlRequest(for: request, body: body, contentType: contentType)
       let (data, _) = try await self.fetcherService.data(for: request)
       return data
+    }
+
+    /// The HTTP request for `request`: a POST with `body`, or a GET without one, as upstream's
+    /// fetcher sends it. A request without a body, such as getProjectConfig, must be a GET:
+    /// production answers a POST to it with an HTML 404 (the emulator accepts either).
+    static func urlRequest<T: AuthRPCRequest>(for request: T,
+                                              body: Data?,
+                                              contentType: String) async throws -> URLRequest {
+      var urlRequest = try await AuthBackend.request(withURL: request.requestURL(),
+                                                     contentType: contentType,
+                                                     requestConfiguration: request.requestConfiguration)
+      if let body {
+        urlRequest.httpBody = body
+        urlRequest.httpMethod = "POST"
+      } else {
+        urlRequest.httpMethod = "GET"
+      }
+      return urlRequest
     }
 }
 
