@@ -21,6 +21,22 @@ Firebase's handler and be an authorized domain in the project. Users see this
 domain while signing in, and the provider redirects back to it, so the provider
 must list `https://auth.example.com/__/auth/handler` as a redirect URI.
 
+## Setting up a provider
+
+Enable the provider in the Firebase console, under Authentication > Sign-in
+method. The provider's own console needs Firebase's sign-in page as its
+redirect URL, `https://<authDomain>/__/auth/handler`. The Firebase console
+shows this URL when you enable the provider. For example:
+
+- **Microsoft:** register an app in Microsoft Entra ID (Azure), add the
+  handler URL as a Web redirect URI, and enter the app's client ID and a client
+  secret in Firebase.
+- **GitHub:** create an OAuth app with the handler URL as its authorization
+  callback URL, and enter its client ID and secret in Firebase.
+
+The setup is the same on every platform: the app never talks to the provider
+directly.
+
 ## Sign in with Apple
 
 On Apple platforms, `OAuthProvider(providerID: "apple.com")` signs in with the
@@ -29,7 +45,17 @@ Apple capability. The `email` and `name` scopes ask for the user's email and
 name.
 
 On other platforms, Sign in with Apple goes through the page like the other
-providers. See [What's unverified](#whats-unverified).
+providers, using Apple's web sign-in. That needs more setup with Apple:
+
+1. In the Apple Developer account, create a Services ID, turn on Sign in with
+   Apple for it, and add the handler URL,
+   `https://<authDomain>/__/auth/handler`, as a return URL. Its domain is
+   the auth domain.
+2. Create a key with Sign in with Apple enabled.
+3. In Firebase's Apple provider settings, enter the Services ID, the team ID,
+   the key's ID and the private key.
+
+See also [What's unverified](#whats-unverified).
 
 ## Presenters
 
@@ -120,8 +146,32 @@ class SignInCallbackActivity : Activity() {
 }
 ```
 
+The SHA-1 must belong to the key that signs the build you're running, and be
+listed for the Android app in the Firebase console. Debug and release builds
+are signed with different keys, so add both. With Play App Signing, Google
+Play re-signs the release, so also add the SHA-1 of the app signing key from
+the Play Console. `./gradlew signingReport` prints the SHA-1 of each of your
+build's keys.
+
 If the app also includes the Firebase Android SDK, its own `GenericIdpActivity`
 declares the same intent filter. Keep only one of the two.
+
+## Troubleshooting
+
+When the sign-in page fails, it sends an error back to the app instead of a
+result, and sign-in throws it:
+
+| Page's error | `AuthErrorCode` |
+| --- | --- |
+| `auth/invalid-oauth-client-id` | `.invalidClientID` |
+| `auth/network-request-failed` | `.webNetworkRequestFailed` |
+| `auth/internal-error` | `.webInternalError` |
+| Any other | `.webSignInUserInteractionFailure`, with `[<code>] - <message>` as its `NSLocalizedFailureReasonErrorKey` |
+
+Errors about the app ID, client ID, package name or certificate mean the page
+didn't accept how the app identified itself. Check the setup above, then
+[What's unverified](#whats-unverified). If the user closes the page,
+sign-in throws `.webContextCancelled`.
 
 ## What's unverified
 
