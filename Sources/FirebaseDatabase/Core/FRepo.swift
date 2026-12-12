@@ -177,9 +177,11 @@ class FRepo: FPersistentConnectionDelegate {
             // endpoints. We don't raise null events on initial data...
             if !node.isEmpty {
                 infoEvents = self.infoSyncTree.applyServerOverwriteAtPath(query.path, newData: node)
-//                self.eventRaiser.raiseCallback {
+                // Upstream 13.3.0 (#17070): completing the listen changes the sync tree, which is
+                // still setting up the listen, so complete it after, in order on the repo.
+                self.enqueue { _ in
                     _ = onComplete(kFWPResponseForActionStatusOk)
-//                }
+                }
             }
             return infoEvents
         }, stopListening: { _, _ in })

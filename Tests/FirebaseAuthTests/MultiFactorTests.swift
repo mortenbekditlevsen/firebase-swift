@@ -75,6 +75,78 @@ struct MultiFactorTests {
     #expect(info.finalizeEnrollmentTime != nil)
   }
 
+  // MARK: Timestamps (upstream 13.3.0, #17036 and #17039)
+
+  /// 2026-11-09T14:40:00Z. Protobuf timestamps in JSON have 0, 3, 6 or 9 fractional digits,
+  /// and milliseconds are kept.
+  private static let timestamps: [(String, TimeInterval)] = [
+    ("2026-11-09T14:40:00Z", 1_794_235_200),
+    ("2026-11-09T14:40:00.123Z", 1_794_235_200.123),
+    ("2026-11-09T14:40:00.123456Z", 1_794_235_200.123),
+    ("2026-11-09T14:40:00.123456789Z", 1_794_235_200.123),
+  ]
+
+  /// Not RFC 3339 timestamps: no time, no time zone, not a string.
+  private static let invalidTimestamps = [#""""#, #""not a date""#, #""2026-11-09""#,
+                                          #""2026-11-09T14:40:00""#, "1794235200", "null"]
+
+  @Test(arguments: timestamps)
+  func readsAnEnrollmentDate(timestamp: String, expected: TimeInterval) throws {
+    let json = #"{"mfaEnrollmentId": "t", "totpInfo": {}, "enrolledAt": "\#(timestamp)"}"#
+    let enrollment = try JSONDecoder().decode(AuthProtoMFAEnrollment.self, from: Data(json.utf8))
+    let date = try #require(enrollment.enrolledAt)
+    #expect(abs(date.timeIntervalSince1970 - expected) < 0.001)
+    let factor = try #require(MultiFactor(user: nil, enrollments: [enrollment]).enrolledFactors.first)
+    #expect(factor.enrollmentDate == date)
+  }
+
+  @Test(arguments: invalidTimestamps)
+  func anInvalidEnrollmentDateIsNil(timestamp: String) throws {
+    let json = #"{"mfaEnrollmentId": "t", "enrolledAt": \#(timestamp)}"#
+    let enrollment = try JSONDecoder().decode(AuthProtoMFAEnrollment.self, from: Data(json.utf8))
+    #expect(enrollment.mfaEnrollmentID == "t")
+    #expect(enrollment.enrolledAt == nil)
+  }
+
+  /// A user saved with its enrollments reads their dates back.
+  @Test func anEnrollmentDateIsKeptWhenSaved() throws {
+    let json = #"{"mfaEnrollmentId": "t", "enrolledAt": "2026-11-09T14:40:00Z"}"#
+    let enrollment = try JSONDecoder().decode(AuthProtoMFAEnrollment.self, from: Data(json.utf8))
+    #expect(enrollment.enrolledAt?.timeIntervalSince1970 == 1_794_235_200)
+    let saved = try JSONDecoder().decode(AuthProtoMFAEnrollment.self,
+                                         from: JSONEncoder().encode(enrollment))
+    #expect(saved.enrolledAt == enrollment.enrolledAt)
+  }
+
+  @Test(arguments: timestamps)
+  func readsATOTPEnrollmentDeadline(timestamp: String, expected: TimeInterval) throws {
+    let json = #"{"totpSessionInfo": {"sharedSecretKey": "SECRET", "finalizeEnrollmentTime": "\#(timestamp)"}}"#
+    let response = try JSONDecoder().decode(StartMFAEnrollmentResponse.self, from: Data(json.utf8))
+    let deadline = try #require(response.totpSessionInfo?.finalizeEnrollmentTime)
+    #expect(abs(deadline.timeIntervalSince1970 - expected) < 0.001)
+  }
+
+  @Test(arguments: invalidTimestamps)
+  func anInvalidTOTPEnrollmentDeadlineIsNil(timestamp: String) throws {
+    let json = #"{"totpSessionInfo": {"sharedSecretKey": "SECRET", "finalizeEnrollmentTime": \#(timestamp)}}"#
+    let response = try JSONDecoder().decode(StartMFAEnrollmentResponse.self, from: Data(json.utf8))
+    let info = try #require(response.totpSessionInfo)
+    #expect(info.sharedSecretKey == "SECRET")
+    #expect(info.finalizeEnrollmentTime == nil)
+  }
+
+  /// Upstream 13.3.0 (#17036): the settings for entering the secret by hand, and the deadline.
+  @Test func aTOTPSecretHasItsSettings() {
+    let deadline = Date(timeIntervalSince1970: 1_794_235_200)
+    let secret = TOTPSecret(secretKey: "SECRET", hashingAlgorithm: "SHA1", codeLength: 6,
+                            codeIntervalSeconds: 30, enrollmentCompletionDeadline: deadline,
+                            sessionInfo: nil)
+    #expect(secret.hashingAlgorithm == "SHA1")
+    #expect(secret.codeLength == 6)
+    #expect(secret.codeIntervalSeconds == 30)
+    #expect(secret.enrollmentCompletionDeadline == deadline)
+  }
+
   @Test func aTOTPResponseWithoutASecretFails() {
     // Upstream #16904: this crashed.
     let json = #"{"totpSessionInfo": {"verificationCodeLength": 6}}"#

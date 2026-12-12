@@ -219,7 +219,8 @@ private let kLastNameKey = "lastName"
 }
 
 extension VerifyAssertionRequest {
-  public func encode(to encoder: any Encoder) throws {
+  /// The parameters sent in the `postBody` value, in order.
+  private var postBodyQueryItems: [URLQueryItem] {
     var queryItems = [URLQueryItem(name: kProviderIDKey, value: providerID)]
     if let providerIDToken {
       queryItems.append(URLQueryItem(name: kProviderIDTokenKey, value: providerIDToken))
@@ -229,10 +230,6 @@ extension VerifyAssertionRequest {
     }
     if let providerAccessToken {
       queryItems.append(URLQueryItem(name: kProviderAccessTokenKey, value: providerAccessToken))
-    }
-    guard providerIDToken != nil || providerAccessToken != nil || pendingToken != nil ||
-      requestURI != nil else {
-      fatalError("One of IDToken, accessToken, pendingToken, or requestURI must be supplied.")
     }
     if let providerOAuthTokenSecret {
       queryItems.append(URLQueryItem(name: kProviderOAuthTokenSecretKey,
@@ -251,9 +248,70 @@ extension VerifyAssertionRequest {
       }
       let jsonEncoder = JSONEncoder()
       jsonEncoder.outputFormatting = .sortedKeys
-      let userJSON = try jsonEncoder.encode([kNameKey: nameDict])
-      queryItems.append(URLQueryItem(name: kUserKey, value: String(decoding: userJSON, as: UTF8.self)))
+      // Encoding a dictionary of strings can't fail.
+      if let userJSON = try? jsonEncoder.encode([kNameKey: nameDict]) {
+        queryItems.append(URLQueryItem(name: kUserKey,
+                                       value: String(decoding: userJSON, as: UTF8.self)))
+      }
     }
+    return queryItems
+  }
+
+  // MARK: - Diagnostics (upstream 13.3.0, #17103)
+
+  // These messages name the `postBody` parameters but never include their values, which can be
+  // tokens or other credentials.
+
+  /// The names of the `postBody` parameters whose value is an empty string.
+  var emptyPostBodyParameterNames: [String] {
+    postBodyQueryItems.filter { $0.value?.isEmpty == true }.map(\.name)
+  }
+
+  /// A warning to log before sending the request, or `nil` if no `postBody` parameter is empty.
+  var emptyPostBodyParametersWarning: String? {
+    let names = emptyPostBodyParameterNames
+    guard let lastName = names.last else {
+      return nil
+    }
+    let emptyDescription: String
+    switch names.count {
+    case 1:
+      emptyDescription = "an empty \(lastName)"
+    case 2:
+      emptyDescription = "empty values for \(names[0]) and \(lastName)"
+    default:
+      emptyDescription =
+        "empty values for \(names.dropLast().joined(separator: ", ")), and \(lastName)"
+    }
+    return "\(requestDescription) has \(emptyDescription). If you don't have a value, omit " +
+      "the parameter or pass nil instead of an empty string. The server can reject empty " +
+      "values, for example with INVALID_IDP_RESPONSE."
+  }
+
+  /// A summary of a failed request to log at debug level.
+  func failureSummary(for error: Error) -> String {
+    let nsError = error as NSError
+    let errorName = nsError.userInfo[AuthErrors.userInfoNameKey] as? String ?? nsError.domain
+    let parameters = postBodyQueryItems.map { item in
+      item.value?.isEmpty == true ? "\(item.name) (empty)" : item.name
+    }
+    return "\(requestDescription) failed with \(errorName) (\(nsError.code)). " +
+      "postBody parameters sent: \(parameters.joined(separator: ", "))."
+  }
+
+  /// How the messages refer to the request. The provider ID can be empty, because the public
+  /// credential APIs accept any string.
+  private var requestDescription: String {
+    providerID.isEmpty ? "The verifyAssertion request" :
+      "The verifyAssertion request for \(providerID)"
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    guard providerIDToken != nil || providerAccessToken != nil || pendingToken != nil ||
+      requestURI != nil else {
+      fatalError("One of IDToken, accessToken, pendingToken, or requestURI must be supplied.")
+    }
+    let queryItems = postBodyQueryItems
     var components = URLComponents()
     components.queryItems = queryItems
 
