@@ -105,6 +105,36 @@ struct DatabaseAPITests {
         #expect(unlisten.body["p"] as? String == "/items")
     }
 
+    /// `.info` is answered locally. Upstream 13.3.0 (#17070) completes its listens after the sync
+    /// tree has set them up; here they ran in the middle of it.
+    @Test func infoConnectedFollowsTheConnection() async throws {
+        do {
+            var connected = root.child(".info/connected").values().makeAsyncIterator()
+            #expect(try await connected.next()?.value as? Bool == false)
+            let wire = try await server.connection(1)
+            wire.hello()
+            #expect(try await connected.next()?.value as? Bool == true)
+            // A second listener, and one on all of .info, see the same.
+            var again = root.child(".info/connected").values().makeAsyncIterator()
+            #expect(try await again.next()?.value as? Bool == true)
+            var info = root.child(".info").values().makeAsyncIterator()
+            let all = try #require(try await info.next()?.value as? [String: Any])
+            #expect(all["connected"] as? Bool == true)
+            #expect(all["serverTimeOffset"] != nil)
+        }
+        // .info has no server listens. A write after them is a marker: once the server has it,
+        // a listen sent before it would have arrived too.
+        let wire = try await server.connection(1)
+        root.child("a").setValue(1)
+        _ = try await wire.nextRequest("p")
+        let actions = wire.sent.compactMap { text in
+            ((try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any])
+                .flatMap { $0["d"] as? [String: Any] }?["a"] as? String
+        }
+        #expect(actions.contains("p"))
+        #expect(!actions.contains("q"))
+    }
+
     @Test func childEventsCarryTheirKindAndSibling() async throws {
         _ = try await connected()
         let ref = root.child("list")

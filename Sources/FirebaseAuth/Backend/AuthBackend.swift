@@ -222,7 +222,22 @@ private final class AuthBackendRPCImplementation: AuthBackendImplementation {
       @param callback The callback for both success and failure.
    */
     fileprivate func post<T: AuthRPCRequest>(withRequest request: T) async throws -> T.Response {
-        let response = try await post3(withRequest: request)
+        // Upstream 13.3.0 (#17103): say which identity provider parameters were empty or sent,
+        // never their values.
+        let verifyAssertionRequest = request as? VerifyAssertionRequest
+        if let warning = verifyAssertionRequest?.emptyPostBodyParametersWarning {
+            AuthLog.logWarning(code: "I-AUT000036", message: warning)
+        }
+        let response: T.Response
+        do {
+            response = try await post3(withRequest: request)
+        } catch {
+            if let verifyAssertionRequest {
+                AuthLog.logDebug(code: "I-AUT000037",
+                                 message: verifyAssertionRequest.failureSummary(for: error))
+            }
+            throw error
+        }
         
         if let auth = request.requestConfiguration.auth,
            let mfaError = AuthBackendRPCImplementation.generateMFAError(response: response,

@@ -37,10 +37,6 @@ Windows follows MSVC and types a hex literal that doesn't fit `long long` as a
 negative `long long` rather than `unsigned long long`, so brace-initializing
 `uint64_t` with it is a narrowing error. The values are the same everywhere.
 
-`src/util/quadruple.cc`: converting to `double` uses `std::scalbn` rather than
-POSIX's obsolete `scalb`, which Windows doesn't have. The exponent is an
-integer, so the result is the same.
-
 `src/util/log_stdio.cc` (the log outside Apple platforms) flushes stdout after
 each message. Piped stdout is fully buffered, so an assertion's message was
 lost when the process aborted right after logging it, as Windows CI showed.
