@@ -77,10 +77,24 @@ public final class TOTPSecret: Sendable {
   #endif
 
   private let secretKey: String
-  private let hashingAlgorithm: String?
-  private let codeLength: Int
-  private let codeIntervalSeconds: Int
-  private let enrollmentCompletionDeadline: Date?
+
+  /// The hashing algorithm used to generate the one-time passwords, for example `"SHA1"`, or
+  /// `nil` if the server didn't return one.
+  public let hashingAlgorithm: String?
+
+  /// The number of digits in each one-time password, or `0` if the server didn't return it.
+  public let codeLength: Int
+
+  /// The interval, in seconds, after which the one-time password changes, or `0` if the server
+  /// didn't return it.
+  public let codeIntervalSeconds: Int
+
+  /// The time by which enrollment must be completed with a one-time password, or `nil` if the
+  /// server didn't return one or it couldn't be parsed.
+  ///
+  /// This can be used to show a countdown of when to enter the one-time password.
+  public let enrollmentCompletionDeadline: Date?
+
   let sessionInfo: String?
 
   init(secretKey: String, hashingAlgorithm: String?, codeLength: Int, codeIntervalSeconds: Int,

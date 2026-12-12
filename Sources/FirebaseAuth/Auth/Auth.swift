@@ -161,8 +161,9 @@ extension Auth: AuthInterop {
   }
 
   #if canImport(Security)
+    /// The port's own message, so its code is numbered away from upstream's.
     private static let keychainUnavailableWarning: Void = AuthLog.logWarning(
-      code: "I-AUT000036",
+      code: "I-AUT000100",
       message: "This process can't use the keychain (it isn't signed with a keychain entitlement), " +
         "so the signed-in user is stored in UserDefaults instead."
     )

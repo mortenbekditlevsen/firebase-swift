@@ -39,9 +39,10 @@ struct AuthProtoStartMFATOTPEnrollmentResponseInfo: Decodable, Sendable {
     hashingAlgorithm = try container.decodeIfPresent(String.self, forKey: .hashingAlgorithm)
     periodSec = try container.decodeIfPresent(Int.self, forKey: .periodSec) ?? 0
     sessionInfo = try container.decodeIfPresent(String.self, forKey: .sessionInfo)
-    finalizeEnrollmentTime = try container
-      .decodeIfPresent(String.self, forKey: .finalizeEnrollmentTime)
-      .flatMap { ISO8601DateFormatter.mfaTimestamp.date(from: $0) }
+    // A deadline that can't be read is nil, as upstream's.
+    finalizeEnrollmentTime = (try? container
+      .decodeIfPresent(String.self, forKey: .finalizeEnrollmentTime))?
+      .flatMap(AuthProtoTimestamp.date(from:))
   }
 }
 
@@ -55,13 +56,4 @@ struct AuthProtoFinalizeMFATOTPEnrollmentRequestInfo: Encodable, Sendable {
 /// next to it in the request.
 struct AuthProtoFinalizeMFATOTPSignInRequestInfo: Encodable, Sendable {
   let verificationCode: String?
-}
-
-extension ISO8601DateFormatter {
-  /// The backend's timestamps, such as "2026-11-02T10:00:00.123456Z".
-  nonisolated(unsafe) static let mfaTimestamp: ISO8601DateFormatter = {
-    let formatter = ISO8601DateFormatter()
-    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    return formatter
-  }()
 }
