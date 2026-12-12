@@ -231,6 +231,15 @@ extension Auth: AuthInterop {
     set { _state.withLock { $0.tenantID = newValue } }
   }
 
+  /// The domain that serves the sign-in page and its redirects, instead of the project's
+  /// firebaseapp.com or web.app domain. Users see it while signing in, and it must be one of the
+  /// project's authorized domains. A scheme or path is ignored: "https://auth.example.com/" is
+  /// "auth.example.com". Not used with the emulator.
+  public var customAuthDomain: String? {
+    get { _state.withLock { $0.customAuthDomain } }
+    set { _state.withLock { $0.customAuthDomain = newValue } }
+  }
+
   /** @fn updateCurrentUser:completion:
    @brief Sets the `currentUser` on the receiver to the provided user object.
    @param user The user object to be set as the current user of the calling Auth instance.
@@ -1998,6 +2007,7 @@ extension Auth: AuthInterop {
     var userAccessGroup: String?
     var shareAuthStateAcrossDevices: Bool = false
     var tenantID: String?
+    var customAuthDomain: String?
     var lastNotifiedUserToken: String?
     var autoRefreshTokens: Bool = false
     var autoRefreshScheduled: Bool = false

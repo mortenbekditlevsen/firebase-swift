@@ -99,6 +99,8 @@ struct WebSignInIntegrationTests {
     #expect(seen.query["providerId"] == "microsoft.com")
     #expect(seen.query["authType"] == "signInWithRedirect")
     #expect(seen.query["apn"] == nil)
+    // No scopes were asked for, so there's no empty "scopes=".
+    #expect(seen.query["scopes"] == nil)
   }
 
   @Test func signsInThroughAnAndroidActivity() async throws {

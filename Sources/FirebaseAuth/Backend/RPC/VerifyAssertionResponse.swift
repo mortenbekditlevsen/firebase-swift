@@ -354,7 +354,7 @@ struct VerifyAssertionResponse: AuthRPCResponse, Decodable {
          self.isNewUser = try container.decodeIfPresent(Bool.self, forKey: .isNewUser) ?? false
          self.username = try container.decodeIfPresent(String.self, forKey: .username)
          self.oauthIDToken = try container.decodeIfPresent(String.self, forKey: .oauthIDToken)
-         self.oauthExpirationDate = (try container.decodeIfPresent(RelativeDate.self, forKey: .oauthExpireIn))?.date
+         self.oauthExpirationDate = (try container.decodeIfPresent(RelativeDate.self, forKey: .oauthExpireIn))?.uncappedDate
          self.oauthAccessToken = try container.decodeIfPresent(String.self, forKey: .oauthAccessToken)
          self.oauthSecretToken = try container.decodeIfPresent(String.self, forKey: .oauthSecretToken)
          self.pendingToken = try container.decodeIfPresent(String.self, forKey: .pendingToken)
@@ -393,15 +393,29 @@ struct VerifyAssertionResponse: AuthRPCResponse, Decodable {
   }
 }
 
+/// A lifetime in seconds from now. The backend sends `expiresIn` as a string, and
+/// `oauthExpireIn` (the provider's access token's lifetime) as a number.
 struct RelativeDate: Decodable {
     var date: Date
-    enum CodingKeys: CodingKey {
-        case date
-    }
-    
+
     init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
-        let relativeDate = try container.decode(String.self)
-        self.date = AuthTokenLifetime.expirationDate(expiresIn: relativeDate)
+        if let string = try? container.decode(String.self) {
+            lifetime = string
+        } else {
+            lifetime = String(try container.decode(Double.self))
+        }
+        self.date = AuthTokenLifetime.expirationDate(expiresIn: lifetime)
+    }
+
+    /// The lifetime as sent.
+    let lifetime: String
+
+    /// The date for a provider's token, whose lifetime isn't capped as Firebase's are: a provider's
+    /// access token can live longer than a day. nil when the lifetime isn't a positive number.
+    var uncappedDate: Date? {
+        guard let seconds = Double(lifetime.trimmingCharacters(in: .whitespaces)),
+              seconds.isFinite, seconds > 0 else { return nil }
+        return Date(timeIntervalSinceNow: seconds)
     }
 }

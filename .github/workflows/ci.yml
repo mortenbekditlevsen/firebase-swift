@@ -182,10 +182,27 @@ jobs:
           path: .build
           key: android-spm-${{ hashFiles('Package.resolved') }}
           restore-keys: android-spm-
-      # Usually 10–38 minutes, building included. The emulator sometimes hangs
-      # inside the action, where a step can't have its own timeout: adb is
-      # killed just after the emulator boots from the cached snapshot. Its
-      # failure is then retried below.
+      # Installs the toolchain and builds the package and its tests. With the
+      # cache this takes minutes. Without it, two to three hours (debug gRPC
+      # compiles slowly here): GitHub evicts caches when the repository's pass
+      # 10 GB, and this one is the largest. On main the build is cached as soon
+      # as it's done, so the next run is warm even if this one's tests fail.
+      # With the tests and their retry, the job stays under GitHub's 6 hours.
+      - uses: skiptools/swift-android-action@v2
+        timeout-minutes: 240
+        with:
+          swift-version: '6.3'
+          run-tests: false
+      - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .build
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+      # The tests, on the build above: the action runs again, finds the Swift
+      # SDK installed, and has nothing left to build. Usually 10–30 minutes.
+      # The emulator sometimes hangs inside the action, where a step can't have
+      # its own timeout: adb is killed just after the emulator boots from the
+      # cached snapshot. Its failure is then retried below.
       - id: android
         uses: skiptools/swift-android-action@v2
         timeout-minutes: 50
@@ -219,11 +236,29 @@ jobs:
             adb logcat -d -b crash | head -150;
             adb logcat -d | grep -E " (F|E) " | grep -iE "swift|fatal|libc|DEBUG" | tail -60;
             exit 1
-      - if: github.ref == 'refs/heads/main' && steps.build-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+
+  # Builds FirebaseFirestore for Android from scratch, which verifies its
+  # module interface (it's built with library evolution) against the modules
+  # it imports. The android job builds on a cached .build, and that passed
+  # #34, which broke the verification: FirebaseCore imported a C module that
+  # the verifier isn't given. Without the cache this takes minutes, alongside
+  # the android job.
+  android-interface:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      # The toolchain and the Swift SDK for Android. Its swift-install output
+      # is empty, so the build uses the SWIFT_INSTALLATION it exports.
+      - uses: skiptools/swift-android-action@v2
         with:
-          path: .build
-          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+          swift-version: '6.3'
+          build-package: false
+          run-tests: false
+      - name: Build FirebaseFirestore without a cache
+        timeout-minutes: 30
+        run: >-
+          "$SWIFT_INSTALLATION/bin/swift" build
+          --swift-sdk x86_64-unknown-linux-android28 --target FirebaseFirestore
 
   # AndroidKeystoreKeychain with the Android Keystore, which the unit tests
   # can't reach: they run without a Java VM. The check runs in one, with
@@ -344,6 +379,10 @@ jobs:
   # upstream's CMake build; see scripts/test-firestore-core.sh.
   firestore-core:
     runs-on: ubuntu-24.04
+    # actions: write deletes the older ccache copies below.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v5
       # Retried: Ubuntu's archive is sometimes briefly unreachable from runners.
@@ -367,3 +406,14 @@ jobs:
         with:
           path: .ccache
           key: ${{ steps.ccache-cache.outputs.cache-primary-key }}
+      # Each save is keyed by its commit, and only the newest is restored.
+      # Older ones would only take space from the 10 GB the repository's
+      # caches share, and push out the Android build's.
+      - if: github.ref == 'refs/heads/main' && steps.ccache-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref refs/heads/main
+          --key firestore-core-ccache- --limit 100 --json key --jq '.[].key' |
+          { grep -vx "firestore-core-ccache-$GITHUB_SHA" || true; } |
+          xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY"
