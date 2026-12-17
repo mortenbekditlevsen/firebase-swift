@@ -25,7 +25,7 @@ Benchmarks/run.sh --iterations 10 --scenarios "S1 S3" --targets port
 ```
 
 `run.sh` builds the executables (release), starts the Database emulator with
-`firebase emulators:exec` (Java 21 and firebase-tools, see
+`firebase emulators:exec` (Java 25 and firebase-tools, see
 `Tests/Emulator/README.md`), runs each scenario for each target in turn, and
 prints a Markdown table of medians. Results go to
 `Benchmarks/results/<revision>-<date>.jsonl`. Combine files with

@@ -12,7 +12,7 @@ the Functions emulator runs; `FUNCTIONS_EMULATOR_HOST` overrides that.
 
 ## Running them
 
-You need Java 21 or later, Node 20 or later and a recent firebase-tools
+You need Java 25 or later, Node 22 or later and a recent firebase-tools
 (15.34 works; 15.17 and older can drop the Storage emulator's security rules
 replies when several arrive at once, which hangs the Storage uploads that
 needed them). Then:
@@ -46,10 +46,10 @@ aggregation tests fail on the Enterprise edition), so run them as above.
 command and shuts everything down again. The `demo-` project prefix keeps the
 emulators from contacting any real Firebase project.
 
-On macOS with Homebrew, `brew install openjdk@21` and put it first on the path:
+On macOS with Homebrew, `brew install openjdk@25` and put it first on the path:
 
 ```sh
-export JAVA_HOME=/opt/homebrew/opt/openjdk@21 PATH=/opt/homebrew/opt/openjdk@21/bin:$PATH
+export JAVA_HOME=/opt/homebrew/opt/openjdk@25 PATH=/opt/homebrew/opt/openjdk@25/bin:$PATH
 ```
 
 On Linux, the `swift:6.2` image needs `openjdk-21-jre-headless` and a Node
