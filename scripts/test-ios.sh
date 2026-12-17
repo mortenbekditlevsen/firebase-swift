@@ -14,7 +14,7 @@
 # limitations under the License.
 
 # Runs the iOS-only tests in the iOS Simulator: phone auth against the Auth emulator, and
-# reloading the saved user after the device unlocks. Needs firebase-tools and Java 21.
+# reloading the saved user after the device unlocks. Needs firebase-tools and Java 25.
 #
 #   IOS_DESTINATION   xcodebuild destination (default: the first available iPhone)
 #   Extra arguments go to xcodebuild, e.g. -derivedDataPath.
