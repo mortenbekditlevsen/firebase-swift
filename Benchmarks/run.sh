@@ -19,7 +19,7 @@
 #
 #   Benchmarks/run.sh [--iterations N] [--scenarios "S1 S3"] [--targets "port upstream"]
 #
-# Needs firebase-tools and Java 21 (see Tests/Emulator/README.md).
+# Needs firebase-tools and Java 25 (see Tests/Emulator/README.md).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."

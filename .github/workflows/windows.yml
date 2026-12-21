@@ -115,7 +115,7 @@ jobs:
         if: steps.buildtests.outcome == 'success'
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
       - uses: actions/setup-node@v4
         if: steps.buildtests.outcome == 'success'
         with:
