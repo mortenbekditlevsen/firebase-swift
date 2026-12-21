@@ -268,16 +268,20 @@ public final class Database:  Sendable {
         }
     }
 
+    /// Creates the repo on first use. Under `_repo`'s lock, so that first uses on several
+    /// threads at once share one repo rather than each creating one, which `createRepo` rejects.
     @discardableResult
     private func ensureRepo() -> FRepo {
-        if let repo {
-            return repo
+        _repo.withLock { repo in
+            if let repo {
+                return repo
+            }
+            let r = FRepoManager.createRepo(repoInfo,
+                                            config: &config,
+                                            database: self)
+            repo = r
+            return r
         }
-        let r = FRepoManager.createRepo(repoInfo,
-                                        config: &config,
-                                        database: self)
-        self._repo.withLock { $0 = r }
-        return r
     }
 
     /**
